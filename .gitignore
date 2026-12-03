@@ -29,6 +29,9 @@ backups/
 *.db-shm
 *.db-journal
 
+# App per utenti (PyInstaller)
+/build/
+
 # Python
 __pycache__/
 *.py[cod]

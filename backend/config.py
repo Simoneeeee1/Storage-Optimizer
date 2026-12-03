@@ -1,8 +1,14 @@
 from pathlib import Path
 import os
+import sys
 from backend.scan_settings import load_settings, default_scan_folders
 
 BASE_DIR = Path(__file__).parent.parent
+# App per utenti (StorageOptimizer.exe): il codice sta in una cartella interna
+# che puo essere di sola lettura, quindi database, log e backup vanno nel
+# profilo dell'utente. Da sorgente restano nella cartella del progetto.
+FROZEN = getattr(sys, 'frozen', False)
+DATA_ROOT = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'StorageOptimizer' if FROZEN else BASE_DIR
 
 class Config:
     # Avvio prudente: la modalità reale va abilitata consapevolmente.
@@ -10,10 +16,11 @@ class Config:
     AUTO_DELETE_EXPIRED: bool = False
     SCAN_TIMEZONE: str = os.environ.get('STORAGE_OPTIMIZER_TIMEZONE', 'Europe/Rome')
 
-    APP_DIR:  Path = BASE_DIR
-    DB_PATH:  Path = BASE_DIR / "data" / "system_transparency.db"
-    LOG_DIR:  Path = BASE_DIR / "log"
-    BACKUP_DIR: Path = BASE_DIR / "backups"
+    APP_DIR:  Path = Path(sys.executable).parent if FROZEN else BASE_DIR
+    FRONTEND_DIST: Path = BASE_DIR / "frontend" / "dist"
+    DB_PATH:  Path = DATA_ROOT / "data" / "system_transparency.db"
+    LOG_DIR:  Path = DATA_ROOT / "log"
+    BACKUP_DIR: Path = DATA_ROOT / "backups"
 
     ALLOWED_ORIGINS: list[str] = [
         "http://127.0.0.1:5173",

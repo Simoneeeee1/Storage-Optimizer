@@ -3,6 +3,18 @@
 Applicazione locale per analizzare lo spazio su disco, trovare duplicati e individuare file inattivi.
 L'interfaccia si apre nel browser; scansioni, database e impostazioni restano sul proprio computer.
 
+## Per chi vuole solo usarlo (Windows)
+
+Non serve installare Python o Node.js.
+
+1. Aprire la pagina [Releases](https://github.com/Simoneeeee1/Storage-Optimizer/releases) e scaricare **StorageOptimizer-Windows.zip** dall'ultima versione.
+2. Estrarre lo zip in una cartella a scelta (per esempio Documenti).
+3. Aprire **StorageOptimizer.exe**: il browser si apre da solo. Lasciare aperta la finestra del programma mentre lo si usa; chiudendola, il programma si arresta.
+
+Al primo avvio Windows potrebbe mostrare "PC protetto", perche l'app non e firmata digitalmente: scegliere **Ulteriori informazioni** e poi **Esegui comunque**. Database, log e backup vengono salvati in `%LOCALAPPDATA%\StorageOptimizer`, solo su quel computer.
+
+Le istruzioni seguenti servono a chi vuole modificare il codice.
+
 ---
 
 ## Funzionamento
@@ -123,6 +135,7 @@ Storage-Optimizer/
 |-- backend/       # API, scansioni, database e integrazioni di sistema
 |-- frontend/      # Interfaccia React e risorse grafiche
 |-- tools/         # Strumenti manuali di controllo
+|-- packaging/     # Costruzione dell'app Windows per utenti (PyInstaller)
 |-- tests/         # Regressioni backend con database e file temporanei
 |-- docs/          # Documentazione tecnica
 |-- data/          # Database e impostazioni locali
@@ -137,6 +150,19 @@ Storage-Optimizer/
 `data/`, `backups/`, `log/` e gli ambienti locali sono esclusi da Git. Prima di pubblicare, controllare che non siano inclusi dati personali o credenziali.
 
 La mappa dei moduli, delle tabelle e dei controlli e in [Architettura](docs/ARCHITETTURA.md). Le API sono consultabili su [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) quando il backend e attivo.
+
+---
+
+## Pubblicare una nuova versione per gli utenti
+
+Il file `.github/workflows/release.yml` costruisce l'app su una macchina Windows di GitHub, esegue i test e allega lo zip alla pagina Releases. Si avvia creando un tag di versione:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+In alternativa: GitHub, scheda **Actions**, **Build Windows app**, **Run workflow** (in questo caso lo zip si scarica dalla pagina dell'esecuzione, non da Releases). La costruzione locale e possibile con `pyinstaller packaging/StorageOptimizer.spec`, dopo `npm --prefix frontend run build`.
 
 ---
 

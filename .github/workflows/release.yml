@@ -1,0 +1,60 @@
+# Costruisce l'app Windows per gli utenti (nessun Python o Node da installare).
+# Parte con un tag "v..." (es. v1.0.0) oppure a mano da Actions > Build Windows app > Run workflow.
+name: Build Windows app
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Interfaccia
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dipendenze Python
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt winshell pywin32 pyinstaller
+
+      - name: Test
+        run: python -m unittest discover -s tests -v
+
+      - name: App
+        run: python -m PyInstaller --noconfirm packaging/StorageOptimizer.spec
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item THIRD_PARTY_NOTICES.md dist/StorageOptimizer/
+          Compress-Archive -Path dist/StorageOptimizer -DestinationPath StorageOptimizer-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StorageOptimizer-Windows
+          path: StorageOptimizer-Windows.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: StorageOptimizer-Windows.zip
+          body: |
+            Scarica **StorageOptimizer-Windows.zip**, estrailo e apri **StorageOptimizer.exe**.
+            Non serve installare Python o Node.js. Il programma parte in simulazione e non sposta file finche non attivi la modalita reale.
+            Windows potrebbe mostrare "PC protetto": scegli "Ulteriori informazioni" e poi "Esegui comunque".

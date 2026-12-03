@@ -13,6 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from pydantic import BaseModel, Field, StrictBool
 
 from backend.audit import log_action, report_action
@@ -68,11 +71,13 @@ scheduler = BackgroundScheduler(timezone=cfg.SCAN_TIMEZONE)
 
 
 def configure_jobs():
-    scheduler.add_job(_maybe_daily_scan, 'cron', hour=1, minute=0, id='daily_scan', replace_existing=True,
+    # Trigger espliciti: i nomi ('cron', 'interval') passano dai metadati del pacchetto,
+    # che nell'app per utenti non ci sono.
+    scheduler.add_job(_maybe_daily_scan, CronTrigger(hour=1, minute=0, timezone=cfg.SCAN_TIMEZONE), id='daily_scan', replace_existing=True,
                       coalesce=True, max_instances=1, misfire_grace_time=3600)
-    scheduler.add_job(process_expired_notifications, 'interval', minutes=15, id='expired_notifications', replace_existing=True)
-    scheduler.add_job(_maybe_daily_scan, 'interval', minutes=1, id='daily_recovery', replace_existing=True, coalesce=True, max_instances=1)
-    scheduler.add_job(_maybe_daily_scan, 'date', id='startup_recovery', replace_existing=True)
+    scheduler.add_job(process_expired_notifications, IntervalTrigger(minutes=15), id='expired_notifications', replace_existing=True)
+    scheduler.add_job(_maybe_daily_scan, IntervalTrigger(minutes=1), id='daily_recovery', replace_existing=True, coalesce=True, max_instances=1)
+    scheduler.add_job(_maybe_daily_scan, DateTrigger(), id='startup_recovery', replace_existing=True)
 
 
 @asynccontextmanager
@@ -88,7 +93,7 @@ async def lifespan(app: FastAPI):
         conn.close()
     configure_jobs()
     scheduler.start()
-    logger.info('Programma pronto. Interfaccia: http://127.0.0.1:5173/')
+    logger.info('Programma pronto. Interfaccia: http://127.0.0.1:8000/')
     logger.info('Modalita: %s.', 'SIMULAZIONE: nessun file viene spostato' if cfg.DRY_RUN else 'REALE: le pulizie spostano i file nel cestino')
     logger.info('Cartelle configurate: %s. Dimensione minima: %.2f MB. Soglia di inattivita: %s giorni.',
                 len(cfg.SCAN_TARGETS), cfg.MIN_SIZE_GB * 1024, cfg.FILE_THRESHOLD_DAYS)
@@ -985,6 +990,6 @@ def delete_duplicate(duplicate_id: int, db: sqlite3.Connection = Depends(get_db)
 
 # Interfaccia gia compilata (npm run build): basta il solo backend, senza server Node.js.
 # Va registrata per ultima, cosi le rotte /api e /docs hanno la precedenza.
-_FRONTEND_DIST = cfg.APP_DIR / "frontend" / "dist"
+_FRONTEND_DIST = cfg.FRONTEND_DIST
 if (_FRONTEND_DIST / "index.html").is_file():
     app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")

@@ -11,7 +11,9 @@ def choose_path(kind):
     if not _picker_lock.acquire(blocking=False):
         raise RuntimeError('Una finestra di selezione e gia aperta.')
     try:
-        result = subprocess.run([sys.executable, '-m', 'backend.picker', kind],
+        # Nell'app per utenti non c'e un interprete Python: l'eseguibile apre la finestra da solo.
+        command = [sys.executable, '--picker', kind] if getattr(sys, 'frozen', False) else [sys.executable, '-m', 'backend.picker', kind]
+        result = subprocess.run(command,
                                 capture_output=True, text=True, encoding='utf-8', timeout=180,
                                 cwd=Path(__file__).resolve().parent.parent,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
