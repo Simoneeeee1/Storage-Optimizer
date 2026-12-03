@@ -43,3 +43,7 @@ venv/
 
 # OS
 Thumbs.db
+
+# App desktop (Electron)
+desktop/node_modules/
+desktop/release/

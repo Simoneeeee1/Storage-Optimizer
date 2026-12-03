@@ -1,5 +1,5 @@
-# Costruisce l'app Windows per gli utenti (nessun Python o Node da installare).
-# Parte con un tag "v..." (es. v1.0.0) oppure a mano da Actions > Build Windows app > Run workflow.
+# Costruisce il programma Windows per gli utenti: un installatore, senza Python ne Node da installare.
+# Parte con un tag "v..." (es. v1.0.1) oppure a mano da Actions > Build Windows app > Run workflow.
 name: Build Windows app
 
 on:
@@ -35,26 +35,39 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -v
 
-      - name: App
+      - name: Programma
         run: python -m PyInstaller --noconfirm packaging/StorageOptimizer.spec
 
-      - name: Zip
+      - name: Prova del programma
         shell: pwsh
         run: |
-          Copy-Item THIRD_PARTY_NOTICES.md dist/StorageOptimizer/
-          Compress-Archive -Path dist/StorageOptimizer -DestinationPath StorageOptimizer-Windows.zip
+          $p = Start-Process -FilePath dist/StorageOptimizer/StorageOptimizer.exe -ArgumentList '--background' -PassThru -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 750
+            try { $r = Invoke-RestMethod http://127.0.0.1:8000/api/status -TimeoutSec 2; if ($null -ne $r.dry_run) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw 'Il programma non risponde.' }
+
+      - name: Installatore
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: StorageOptimizer-Windows
-          path: StorageOptimizer-Windows.zip
+          name: Storage-Optimizer-Setup
+          path: desktop/release/Storage-Optimizer-Setup.exe
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: StorageOptimizer-Windows.zip
+          files: desktop/release/Storage-Optimizer-Setup.exe
           body: |
-            Scarica **StorageOptimizer-Windows.zip**, estrailo e apri **StorageOptimizer.exe**.
+            Scarica **Storage-Optimizer-Setup.exe** e aprilo: si installa da solo, senza chiedere i permessi di amministratore, e crea l'icona sul desktop.
             Non serve installare Python o Node.js. Il programma parte in simulazione e non sposta file finche non attivi la modalita reale.
-            Windows potrebbe mostrare "PC protetto": scegli "Ulteriori informazioni" e poi "Esegui comunque".
+            Windows potrebbe mostrare "PC protetto" perche l'app non e firmata: scegli "Ulteriori informazioni" e poi "Esegui comunque".

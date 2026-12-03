@@ -1,7 +1,9 @@
-"""Avvio dell'app per utenti: un solo eseguibile, senza Python ne Node installati.
+"""Avvio del programma per utenti: un solo eseguibile, senza Python ne Node installati.
 
-Avvia il backend solo su questo computer (127.0.0.1), apre l'interfaccia nel
-browser e resta attivo finche la sua finestra rimane aperta.
+Avvia il backend solo su questo computer (127.0.0.1). Con --background non apre il
+browser e non aspetta tasti: lo usa la finestra Electron, che lo avvia e lo chiude.
+Senza opzioni apre l'interfaccia nel browser e resta attivo finche la finestra
+del programma rimane aperta.
 """
 import functools
 import multiprocessing
@@ -40,6 +42,7 @@ def wait_before_closing():
 
 
 def main():
+    background = '--background' in sys.argv
     # La finestra "Scegli cartella" gira in un processo separato: e lo stesso eseguibile.
     if len(sys.argv) > 2 and sys.argv[1] == '--picker':
         sys.argv = [sys.argv[0], sys.argv[2]]
@@ -48,8 +51,9 @@ def main():
         return
 
     if already_running():
-        print('Storage Optimizer e gia attivo: apro l\'interfaccia nel browser.')
-        webbrowser.open(URL)
+        if not background:
+            print('Storage Optimizer e gia attivo: apro l\'interfaccia nel browser.')
+            webbrowser.open(URL)
         return
 
     print('Storage Optimizer si sta avviando...')
@@ -59,19 +63,22 @@ def main():
         from backend.main import app
     except Exception as exc:
         print(f'Errore durante l\'avvio: {exc}')
-        wait_before_closing()
+        if not background:
+            wait_before_closing()
         sys.exit(1)
 
     print(f'Interfaccia: {URL}')
     print(f'Dati, log e backup: {cfg.DB_PATH.parent.parent}')
-    print('Lascia aperta questa finestra mentre usi il programma: chiudendola, Storage Optimizer si arresta.\n')
-    threading.Thread(target=open_when_ready, daemon=True).start()
+    if not background:
+        print('Lascia aperta questa finestra mentre usi il programma: chiudendola, Storage Optimizer si arresta.\n')
+        threading.Thread(target=open_when_ready, daemon=True).start()
     try:
         uvicorn.run(app, host='127.0.0.1', port=8000, log_level='warning')
     except SystemExit:
         # uvicorn esce cosi anche quando la porta 8000 e occupata.
         print('\nImpossibile avviare il programma: la porta 8000 potrebbe essere usata da un altro programma.')
-        wait_before_closing()
+        if not background:
+            wait_before_closing()
         raise
 
 

@@ -1,0 +1,33 @@
+{
+  "name": "storage-optimizer-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Storage Optimizer: finestra desktop per il programma locale",
+  "main": "main.js",
+  "author": "Simone",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "it.storageoptimizer.app",
+    "productName": "Storage Optimizer",
+    "artifactName": "Storage-Optimizer-Setup.${ext}",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["main.js", "splash.html", "package.json"],
+    "extraResources": [{ "from": "../dist/StorageOptimizer", "to": "backend" }],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Storage Optimizer",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

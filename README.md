@@ -7,11 +7,13 @@ L'interfaccia si apre nel browser; scansioni, database e impostazioni restano su
 
 Non serve installare Python o Node.js.
 
-1. Aprire la pagina [Releases](https://github.com/Simoneeeee1/Storage-Optimizer/releases) e scaricare **StorageOptimizer-Windows.zip** dall'ultima versione.
-2. Estrarre lo zip in una cartella a scelta (per esempio Documenti).
-3. Aprire **StorageOptimizer.exe**: il browser si apre da solo. Lasciare aperta la finestra del programma mentre lo si usa; chiudendola, il programma si arresta.
+1. Aprire la pagina [Releases](https://github.com/Simoneeeee1/Storage-Optimizer/releases) e scaricare **Storage-Optimizer-Setup.exe** dall'ultima versione.
+2. Aprirlo: l'installazione e automatica, non chiede i permessi di amministratore e crea l'icona sul desktop e nel menu Start.
+3. Avviare **Storage Optimizer** dall'icona. Il programma si apre in una finestra propria; chiudendola, il programma si arresta.
 
-Al primo avvio Windows potrebbe mostrare "PC protetto", perche l'app non e firmata digitalmente: scegliere **Ulteriori informazioni** e poi **Esegui comunque**. Database, log e backup vengono salvati in `%LOCALAPPDATA%\StorageOptimizer`, solo su quel computer.
+Al primo avvio Windows potrebbe mostrare "PC protetto", perche l'app non e firmata digitalmente: scegliere **Ulteriori informazioni** e poi **Esegui comunque**. Database, log e backup vengono salvati in `%LOCALAPPDATA%\StorageOptimizer`, solo su quel computer, e restano anche se si disinstalla il programma.
+
+Per includere sottocartelle, altri dischi e altre cartelle nelle proposte e nei duplicati, usare l'icona della cartella aperta nella barra in alto ("Cartelle da analizzare").
 
 Le istruzioni seguenti servono a chi vuole modificare il codice.
 
@@ -135,7 +137,8 @@ Storage-Optimizer/
 |-- backend/       # API, scansioni, database e integrazioni di sistema
 |-- frontend/      # Interfaccia React e risorse grafiche
 |-- tools/         # Strumenti manuali di controllo
-|-- packaging/     # Costruzione dell'app Windows per utenti (PyInstaller)
+|-- packaging/     # Costruzione del programma Windows per utenti (PyInstaller)
+|-- desktop/       # Finestra Electron e installatore Windows
 |-- tests/         # Regressioni backend con database e file temporanei
 |-- docs/          # Documentazione tecnica
 |-- data/          # Database e impostazioni locali
@@ -155,14 +158,16 @@ La mappa dei moduli, delle tabelle e dei controlli e in [Architettura](docs/ARCH
 
 ## Pubblicare una nuova versione per gli utenti
 
-Il file `.github/workflows/release.yml` costruisce l'app su una macchina Windows di GitHub, esegue i test e allega lo zip alla pagina Releases. Si avvia creando un tag di versione:
+Il file `.github/workflows/release.yml` costruisce il programma su una macchina Windows di GitHub, lo prova, crea l'installatore con Electron e lo allega alla pagina Releases. Si avvia creando un tag di versione:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-In alternativa: GitHub, scheda **Actions**, **Build Windows app**, **Run workflow** (in questo caso lo zip si scarica dalla pagina dell'esecuzione, non da Releases). La costruzione locale e possibile con `pyinstaller packaging/StorageOptimizer.spec`, dopo `npm --prefix frontend run build`.
+In alternativa: GitHub, scheda **Actions**, **Build Windows app**, **Run workflow** (in questo caso l'installatore si scarica dalla pagina dell'esecuzione, non da Releases).
+
+Costruzione locale, su Windows: `npm --prefix frontend run build`, poi `pyinstaller packaging/StorageOptimizer.spec`, poi `npm --prefix desktop ci` e `npm --prefix desktop run dist`. Per provare solo la finestra: `npm --prefix desktop start` con il backend gia attivo su 127.0.0.1:8000.
 
 ---
 
