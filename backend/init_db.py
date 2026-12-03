@@ -1,9 +1,15 @@
 import sqlite3
 import logging
+import os
 
 from backend.config import cfg
+from backend.space import SPACE_DDL, SPACE_MIN_FILE_BYTES
+from backend.daily_schedule import DAILY_DDL
+from backend.duplicate_choices import CHOICES_DDL
+from backend.backup import BACKUP_DDL
 
 DB_NAME = str(cfg.DB_PATH)
+SCHEMA_VERSION = 7
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +29,8 @@ CREATE TABLE IF NOT EXISTS items (
               CHECK(status IN ('ACTIVE', 'DELETED', 'KEPT'))
 );
 
--- Notifiche per ogni elemento candidato (finestra 48h)
+-- Notifiche per ogni candidato: la scadenza non autorizza da sola la pulizia.
+-- La policy automatica resta disattivata finche non viene abilitata in config.
 CREATE TABLE IF NOT EXISTS notifications (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id     INTEGER NOT NULL,
@@ -52,6 +59,7 @@ CREATE TABLE IF NOT EXISTS exceptions (
     name      TEXT    UNIQUE,
     type      TEXT    CHECK(type IN ('FILE', 'APP', 'FOLDER')),
     real_path TEXT,
+    label     TEXT,
     added_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -68,17 +76,31 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     size_gb        REAL,
     real_path      TEXT,
     dry_run        INTEGER  DEFAULT 1,  -- 1 = simulazione, 0 = operazione reale
-    moved_to_trash INTEGER  DEFAULT 0   -- 1 = spostato da noi → abilita il ripristino
+    moved_to_trash INTEGER  DEFAULT 0,  -- 1 = spostato da noi → abilita il ripristino
+    file_size_bytes INTEGER,
+    file_mtime_ns INTEGER,
+    file_hash TEXT,
+    source_audit_id INTEGER REFERENCES audit_logs(id)
+);
+
+-- Backup locali del database creati prima delle pulizie reali
+CREATE TABLE IF NOT EXISTS db_backups (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    reason      TEXT NOT NULL,
+    backup_path TEXT NOT NULL,
+    db_path     TEXT NOT NULL,
+    size_mb     REAL
 );
 """
 
 
+_DDL += SPACE_DDL + DAILY_DDL + CHOICES_DDL + BACKUP_DDL
+
 # Indici 
 
 _INDEXES = """
--- Ricerca rapida per path (usata intensivamente da scanner e API)
-CREATE INDEX IF NOT EXISTS idx_items_path
-    ON items(real_path);
+-- real_path e gia UNIQUE: SQLite mantiene il suo indice automaticamente.
 
 -- Filtro per status (usato da scanner per skippare KEPT/DELETED)
 CREATE INDEX IF NOT EXISTS idx_items_status
@@ -102,9 +124,27 @@ CREATE INDEX IF NOT EXISTS idx_audit_timestamp
 CREATE INDEX IF NOT EXISTS idx_exceptions_path
     ON exceptions(real_path);
 
--- Raggruppamento duplicati per hash (usato da GET /api/duplicates)
-CREATE INDEX IF NOT EXISTS idx_duplicates_hash
-    ON duplicates(file_hash);
+-- Il composto (file_hash, status), sotto, copre anche le ricerche per solo hash.
+
+-- Cronologia backup database
+CREATE INDEX IF NOT EXISTS idx_db_backups_created_at
+    ON db_backups(created_at);
+-- Una simulazione puo produrre una sola operazione reale collegata.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_source
+    ON audit_logs(source_audit_id) WHERE source_audit_id IS NOT NULL;
+-- Il path seguito dall'id serve a trovare l'ultima decisione senza rileggere lo storico.
+CREATE INDEX IF NOT EXISTS idx_audit_path_id ON audit_logs(real_path, id);
+-- Le statistiche ignorano le simulazioni: indicizziamo solo le operazioni reali.
+CREATE INDEX IF NOT EXISTS idx_audit_real_timestamp ON audit_logs(timestamp) WHERE dry_run = 0;
+CREATE INDEX IF NOT EXISTS idx_duplicates_hash_status ON duplicates(file_hash, status);
+-- Serve anche alle verifiche della chiave esterna per le notifiche gia chiuse.
+CREATE INDEX IF NOT EXISTS idx_notifications_item ON notifications(item_id);
+"""
+
+# Rimuoviamo solo gli indici applicativi coperti da altri indici, mai i dati.
+_REDUNDANT_INDEXES = """
+DROP INDEX IF EXISTS idx_items_path;
+DROP INDEX IF EXISTS idx_duplicates_hash;
 """
 
 
@@ -159,23 +199,37 @@ END;
 # Migrazioni live 
 #
 # Aggiunge colonne mancanti su DB esistenti senza distruggere i dati.
-# Ogni ALTER TABLE è in un try/except separato: se una colonna esiste già
-# SQLite solleva OperationalError e si prosegue con le altre.
+# Controlla prima le colonne presenti; gli errori reali non vengono ignorati.
 
 _MIGRATIONS = [
+    ("exceptions", "label TEXT"),
     ("audit_logs",    "moved_to_trash INTEGER DEFAULT 0"),
     ("duplicates",    "mtime REAL"),
+    ("audit_logs", "file_size_bytes INTEGER"),
+    ("audit_logs", "file_mtime_ns INTEGER"),
+    ("audit_logs", "file_hash TEXT"),
+    ("audit_logs", "source_audit_id INTEGER REFERENCES audit_logs(id)"),
 ]
 
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     for table, column_def in _MIGRATIONS:
         column_name = column_def.split()[0]
-        try:
+        columns = {row[1] for row in conn.execute(f'PRAGMA table_info({table})')}
+        if column_name not in columns:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column_def}")
             logger.info(f"[MIGRATION] Aggiunta colonna '{column_name}' a '{table}'")
-        except sqlite3.OperationalError:
-            pass  # colonna già presente, nessuna azione necessaria
+
+
+def _compact_space_inventory(conn: sqlite3.Connection) -> int:
+    """Versione 7: i file piccoli restano solo nei totali per cartella.
+
+    Prima salviamo i totali delle misurazioni esistenti, poi togliamo le righe
+    sotto soglia: i numeri mostrati nella vista Spazio non cambiano.
+    """
+    conn.execute("""INSERT OR IGNORE INTO space_roots(run_id, root, size_bytes, file_count)
+        SELECT run_id, root, SUM(size_bytes), COUNT(*) FROM space_files GROUP BY run_id, root""")
+    return conn.execute('DELETE FROM space_files WHERE size_bytes < ?', (SPACE_MIN_FILE_BYTES,)).rowcount
 
 
 # Inizializzazione 
@@ -188,6 +242,9 @@ def init_db() -> None:
     """
     conn = sqlite3.connect(DB_NAME)
     try:
+        version = conn.execute('PRAGMA user_version').fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise RuntimeError('Database creato da una versione piu recente: aggiorna il programma.')
         # WAL mode: letture concorrenti durante le scritture
         # (fondamentale con FastAPI multi-thread + scheduler in background)
         conn.execute("PRAGMA journal_mode=WAL")
@@ -196,12 +253,29 @@ def init_db() -> None:
         conn.execute("PRAGMA foreign_keys=ON")
 
         conn.executescript(_DDL)
+        _apply_migrations(conn)
         conn.executescript(_INDEXES)
         conn.executescript(_TRIGGERS)
-        _apply_migrations(conn)
+        conn.executescript(_REDUNDANT_INDEXES)
+        # Recuperiamo le protezioni perse dalle vecchie scelte "Mantieni"
+        # su file omonimi. Non cancelliamo eccezioni o decisioni precedenti.
+        collation = 'NOCASE' if os.name == 'nt' else 'BINARY'
+        conn.execute(f"""
+            INSERT OR IGNORE INTO exceptions(name,type,real_path,label)
+            SELECT i.real_path,i.type,i.real_path,i.name FROM items i
+            WHERE i.status='KEPT' AND i.real_path IS NOT NULL AND i.real_path != ''
+            AND NOT EXISTS (SELECT 1 FROM exceptions e WHERE e.real_path=i.real_path COLLATE {collation})
+        """)
+        compacted = _compact_space_inventory(conn) if version < 7 else 0
+        conn.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
+        # Aggiorna le statistiche del planner senza una ricostruzione completa del DB.
+        conn.execute('PRAGMA optimize')
         conn.commit()
-        logger.info("DB inizializzato correttamente.")
-        print("DB inizializzato.")
+        if compacted:
+            # Una sola volta, dopo la compattazione: restituisce lo spazio al disco.
+            conn.execute('VACUUM')
+            logger.info('Inventario spazio compattato: %s righe di file piccoli sostituite dai totali per cartella.', compacted)
+        logger.info('Database locale pronto: schema versione %s. Dati precedenti conservati.', SCHEMA_VERSION)
     except Exception as e:
         logger.error(f"Errore inizializzazione DB: {e}")
         conn.rollback()
@@ -230,8 +304,6 @@ def get_connection() -> sqlite3.Connection:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s"
-    )
+    from backend.runtime import configure_logging
+    configure_logging()
     init_db()

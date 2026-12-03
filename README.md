@@ -1,220 +1,159 @@
 # Storage Optimizer
 
-Applicazione desktop per la gestione automatica dello spazio su disco.
-Rileva file inattivi, app non utilizzate e duplicati, notifica l'utente e — dopo conferma — li sposta nel cestino di sistema con possibilità di ripristino.
+Applicazione locale per analizzare lo spazio su disco, trovare duplicati e individuare file inattivi.
+L'interfaccia si apre nel browser; scansioni, database e impostazioni restano sul proprio computer.
 
 ---
 
 ## Funzionamento
 
-Lo scanner analizza le cartelle configurate (Downloads, Documents, Desktop) e segnala:
+- **Proposte:** singoli file inattivi da almeno 120 giorni, sopra la dimensione minima scelta. Le cartelle non vengono proposte per inattivita.
+- **Duplicati:** copie con contenuto identico, con scelta del file da conservare.
+- **Spazio:** cartelle e file piu grandi, spazio libero e novita rispetto alla scansione precedente.
+- **Eccezioni:** file e cartelle da proteggere dalla pulizia.
+- **Cronologia e statistiche:** operazioni simulate e reali, filtri e andamento nel tempo.
 
-- **File inattivi da più di 120 giorni**
-- **App non avviate da più di 180 giorni**
-- **File duplicati** (rilevati con hash MD5 a tre livelli)
+Il programma parte in **simulazione**, senza spostare file. La modalita reale si attiva dall'interfaccia e usa il cestino di sistema, senza svuotarlo automaticamente. In modalita reale ogni spostamento chiede conferma mostrando nome, percorso e dimensione del file; anche togliere una protezione chiede conferma. Ripristinare un file proposto per inattivita lo aggiunge alle eccezioni, come la scelta Mantieni. Su Windows e disponibile il ripristino dei file spostati dal programma, finche sono ancora nel cestino.
 
-Per ogni elemento trovato viene creata una **notifica con finestra di 48 ore**: l'utente può scegliere di eliminare o mantenere. Se non viene presa nessuna azione entro la scadenza, il file viene spostato automaticamente nel cestino. Tutto è tracciato in un log di audit immutabile.
+La scansione puo essere avviata manualmente oppure ogni giorno alle **01:00**, nel fuso Europe/Rome. Per la scansione automatica il computer e il backend devono essere attivi; gli appuntamenti persi vengono recuperati alla successiva apertura.
 
----
-
-## Struttura del progetto
-
-```
-storage-optimizer/
-├── backend/
-│   ├── config.py       # Unico punto di configurazione
-│   ├── init_db.py      # Schema SQLite, indici, trigger, migrazioni
-│   ├── scanner.py      # Scanner, rilevatore duplicati, cleanup
-│   └── main.py         # API FastAPI + scheduler
-├── frontend/
-│   └── storage_optimizer.jsx   # UI React
-├── data/
-│   └── .gitkeep        # Cartella DB (esclusa da git)
-├── log/
-│   └── .gitkeep        # Cartella log (esclusa da git)
-└── requirements.txt
-```
+Per impostazione predefinita, la ricerca di duplicati e file inattivi riguarda il primo livello delle cartelle selezionate. Dalle impostazioni delle cartelle si possono includere anche le sottocartelle, senza riavviare il programma; la scelta vale anche per le scansioni automatiche. La vista Spazio misura sempre anche le sottocartelle. La cronologia ha filtri propri, che non modificano la scansione.
 
 ---
 
 ## Requisiti
 
 - **Python 3.10+**
-- **Node.js** (per il frontend React)
-- Su Windows: `winshell` e `pywin32` per il ripristino dal cestino
+- **Node.js 22 o successivo, con npm**: serve solo per costruire l'interfaccia (la prima volta o dopo modifiche al frontend), non per usare il programma
+- Su Windows, **winshell e pywin32** per il ripristino dal cestino
 
 ---
 
 ## Installazione
 
-### Backend
+Scaricare il progetto da [GitHub](https://github.com/Simoneeeee1/Storage-Optimizer) con **Code > Download ZIP**, estrarre l'archivio e aprire un terminale nella cartella che contiene `README.md` e `Avvia.cmd`.
 
-```bash
-# Dalla root del progetto
-pip install -r requirements.txt
+In alternativa, con Git installato:
 
-# Solo su Windows, per abilitare il ripristino dal cestino:
-pip install winshell pywin32
+```powershell
+git clone https://github.com/Simoneeeee1/Storage-Optimizer.git
+cd Storage-Optimizer
 ```
 
-### Frontend
+Dalla cartella principale, su Windows:
 
-```bash
-cd frontend
-npm install
+```powershell
+# Crea l'ambiente Python e installa le dipendenze
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install winshell pywin32
+
+# Installa il frontend
+npm --prefix frontend install
 ```
+
+Su macOS e Linux usare il Python dell'ambiente virtuale in `.venv/bin/python` e omettere le dipendenze specifiche di Windows. Il ripristino automatico e disponibile solo su Windows.
 
 ---
 
 ## Avvio
 
-### 1. Inizializza il database (prima esecuzione)
+### Avvio semplice su Windows
 
-```bash
-python -m backend.init_db
+Dopo l'installazione, aprire **Avvia.cmd**. Avvia un solo processo (il backend, che serve anche l'interfaccia) e apre [127.0.0.1:8000](http://127.0.0.1:8000/). Al primo avvio, o dopo modifiche al frontend, costruisce l'interfaccia con `npm run build`: Node.js serve solo per questo passaggio.
+
+Non e un installatore: le dipendenze devono essere gia presenti. Chiudere il browser non arresta il server.
+
+### Avvio per sviluppo
+
+Per modificare l'interfaccia con aggiornamento automatico della pagina, aprire due terminali dalla cartella principale e usare [127.0.0.1:5173](http://127.0.0.1:5173/):
+
+```powershell
+# Backend: crea o aggiorna automaticamente il database
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-### 2. Avvia il backend
-
-```bash
-python -m uvicorn backend.main:app --reload
+```powershell
+# Frontend
+npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Il server parte su `http://127.0.0.1:8000`.
-
-### 3. Avvia il frontend
-
-```bash
-cd frontend
-npm run dev
-```
+Il backend deve rimanere accessibile soltanto dal computer locale, non da una rete pubblica.
 
 ---
 
 ## Configurazione
 
-Tutto si configura in `backend/config.py`:
+Cartelle, dimensione minima, modalita e conservazione dei backup si modificano dall'interfaccia. Le altre impostazioni sono in `backend/config.py`.
 
-| Parametro | Default | Descrizione |
-|---|---|---|
-| `DRY_RUN` | `False` | Se `True`, nessun file viene toccato — solo simulazione |
-| `SCAN_TARGETS` | Downloads, Documents, Desktop | Cartelle analizzate |
-| `FILE_THRESHOLD_DAYS` | `120` | Giorni di inattività prima di segnalare un file |
-| `APP_THRESHOLD_DAYS` | `180` | Giorni di inattività prima di segnalare un'app |
-| `MIN_SIZE_GB` | `0.01` | Dimensione minima per essere segnalato |
-| `RECURSIVE` | `False` | Scansione ricorsiva nelle sottocartelle |
-| `CLEANUP_BATCH_SIZE` | `500` | Elementi processati per ciclo nel cleanup |
-
-> **Prima di passare a `DRY_RUN = False`**, esegui qualche ciclo in modalità simulazione per verificare che lo scanner rilevi solo quello che ti aspetti.
+| Parametro | Predefinito | Descrizione |
+| --- | --- | --- |
+| `DRY_RUN` | `True` al primo avvio | Simulazione, modificabile dall'interfaccia |
+| `FILE_THRESHOLD_DAYS` | `120` | Soglia di inattivita |
+| `RECURSIVE` | `False` al primo avvio | Sottocartelle per duplicati e file inattivi, modificabile dall'interfaccia |
+| `AUTO_DELETE_EXPIRED` | `False` | Policy opzionale di pulizia delle proposte scadute |
+| `SCAN_TIMEZONE` | `Europe/Rome` | Fuso della scansione giornaliera |
 
 ---
 
-## API
+## Dati e sicurezza
 
-| Metodo | Endpoint | Descrizione |
-|---|---|---|
-| `GET` | `/api/notifications` | Notifiche attive con tempo rimanente |
-| `POST` | `/api/delete/{id}` | Elimina elemento (sposta nel cestino) |
-| `POST` | `/api/keep/{id}` | Mantieni elemento (aggiunge a whitelist) |
-| `POST` | `/api/reinstall/{id}` | Ripristina dal cestino |
-| `GET` | `/api/duplicates` | Duplicati raggruppati per hash |
-| `POST` | `/api/duplicates/delete/{id}` | Elimina copia duplicata |
-| `GET` | `/api/audit` | Log completo di tutte le operazioni |
-| `GET` | `/api/status` | Stato generale (GB liberati, scan in corso) |
-| `GET` | `/api/exceptions` | Whitelist elementi esclusi |
-| `POST` | `/api/exceptions` | Aggiungi elemento alla whitelist |
-| `DELETE` | `/api/exceptions/{id}` | Rimuovi dalla whitelist |
-| `POST` | `/api/scan/trigger` | Avvia scansione manuale |
-| `GET` | `/api/scan/status` | Stato della scansione in corso |
+Il database SQLite si trova in `data/system_transparency.db`. Prima delle pulizie reali viene creata una copia in `backups/`; il limite iniziale e di 10 nuove copie automatiche, modificabile dall'interfaccia. Le copie precedenti all'introduzione del limite restano escluse dalla rotazione. La vista Spazio salva singolarmente solo i file da 1 MB in su; i file piu piccoli entrano nei totali per cartella, cosi il database resta di pochi MB.
 
----
+Le istruzioni SQL sono nel codice Python, a partire da `backend/init_db.py`. All'avvio creano le tabelle dentro il file `.db` sul disco locale: non serve installare un server SQL separato. Il codice dello schema puo essere pubblicato; il database personale no. Database e log contengono percorsi e nomi di file e non sono cifrati.
 
-## Schema del database
+Questi dati, comprese le copie di backup, vanno protetti con l'accesso al proprio account e, se necessario, con la cifratura del disco del sistema operativo. L'esclusione da Git evita la pubblicazione involontaria dei file locali, ma non ne cifra il contenuto.
 
-Il database SQLite si trova in `data/system_transparency.db` e viene creato automaticamente al primo avvio con `python -m backend.init_db`.
+I messaggi del backend indicano fasi della scansione, risultati e operazioni confermate, distinguendo simulazione e reale. Sono salvati anche in `log/backend.log`, con rotazione automatica per limitarne la dimensione.
 
-### `items`
-Contiene tutti gli elementi rilevati dallo scanner come candidati alla rimozione.
+**Il backup del database contiene indice e storico, non i file personali.** Spostare un file nel cestino non significa aver liberato spazio sul disco.
 
-| Colonna | Tipo | Descrizione |
-|---|---|---|
-| `id` | INTEGER | Chiave primaria |
-| `name` | TEXT | Nome del file/app/cartella |
-| `type` | TEXT | `FILE`, `APP` o `FOLDER` |
-| `size_gb` | REAL | Dimensione in GB |
-| `last_used` | DATETIME | Data ultimo accesso (atime) |
-| `real_path` | TEXT | Percorso assoluto (univoco) |
-| `status` | TEXT | `ACTIVE`, `DELETED` o `KEPT` |
+Cartelle non raggiungibili e file solo online non vengono trattati come file eliminati. La cartella del programma (codice, database, impostazioni, log e backup) e protetta dalla pulizia. Collegamenti simbolici e fisici non vengono considerati copie duplicate, e la lettura dei file per gli hash non altera la data di ultimo accesso usata per l'inattivita.
 
-### `notifications`
-Una notifica per ogni elemento candidato. La finestra di azione è di 48 ore dalla creazione; alla scadenza senza risposta il file viene eliminato automaticamente dallo scheduler.
+Le verifiche sui file riducono il rischio di agire su risultati obsoleti, ma non sostituiscono un backup dei propri documenti. Un arresto durante uno spostamento puo richiedere un controllo nel cestino di sistema.
 
-| Colonna | Tipo | Descrizione |
-|---|---|---|
-| `id` | INTEGER | Chiave primaria |
-| `item_id` | INTEGER | Riferimento a `items.id` |
-| `sent_at` | DATETIME | Timestamp di creazione |
-| `expires_at` | DATETIME | Scadenza della notifica |
-| `user_action` | TEXT | `KEEP`, `DELETE` o `DELETED_EXTERNALLY` — NULL finché l'utente non agisce |
-
-### `duplicates`
-File duplicati rilevati dall'analisi MD5. I file vengono raggruppati per `file_hash`; quando in un gruppo rimane una sola copia viene marcata `ORPHAN` e sparisce dalla UI.
-
-| Colonna | Tipo | Descrizione |
-|---|---|---|
-| `id` | INTEGER | Chiave primaria |
-| `file_hash` | TEXT | Hash MD5 del contenuto |
-| `name` | TEXT | Nome del file |
-| `size_gb` | REAL | Dimensione in GB |
-| `real_path` | TEXT | Percorso assoluto (univoco) |
-| `status` | TEXT | `ACTIVE`, `DELETED` o `ORPHAN` |
-| `found_at` | DATETIME | Timestamp di rilevamento |
-| `mtime` | REAL | Data modifica (usata per il delta scan) |
-
-### `exceptions`
-Whitelist permanente. Gli elementi presenti qui vengono saltati dallo scanner e dallo scheduler in ogni run successiva, anche dopo un reset del database.
-
-| Colonna | Tipo | Descrizione |
-|---|---|---|
-| `id` | INTEGER | Chiave primaria |
-| `name` | TEXT | Nome dell'elemento (univoco) |
-| `type` | TEXT | `FILE`, `APP` o `FOLDER` |
-| `real_path` | TEXT | Percorso assoluto (opzionale, per match preciso) |
-| `added_at` | DATETIME | Timestamp di aggiunta |
-
-### `audit_logs`
-Log immutabile di tutte le operazioni. Non viene mai modificato né cancellato — solo INSERT. Permette di rispondere sempre a "quando è stato eliminato X?" e "chi ha fatto cosa?".
-
-| Colonna | Tipo | Descrizione |
-|---|---|---|
-| `id` | INTEGER | Chiave primaria |
-| `timestamp` | DATETIME | Timestamp dell'operazione |
-| `item_name` | TEXT | Nome dell'elemento |
-| `action` | TEXT | `SCAN_FOUND`, `DELETE`, `KEEP`, `REINSTALL`, `DELETE_DUPLICATE` |
-| `reason` | TEXT | Motivo dell'azione |
-| `size_gb` | REAL | Dimensione in GB (negativa per REINSTALL) |
-| `real_path` | TEXT | Percorso assoluto |
-| `dry_run` | INTEGER | `1` = simulazione, `0` = operazione reale |
-| `moved_to_trash` | INTEGER | `1` = spostato nel cestino dal sistema, abilita il ripristino |
-
-### Trigger
-
-I trigger gestiscono le transizioni di stato direttamente nel database, garantendo atomicità anche in caso di crash del processo Python tra due operazioni consecutive.
-
-| Trigger | Evento | Effetto |
-|---|---|---|
-| `trg_notify_delete` | `notifications.user_action` → `DELETE` | Imposta `items.status = 'DELETED'` automaticamente |
-| `trg_notify_keep` | `notifications.user_action` → `KEEP` | Imposta `items.status = 'KEPT'` automaticamente |
-| `trg_duplicate_orphan` | `duplicates.status` → `DELETED` | Se nel gruppo rimane una sola copia, la marca `ORPHAN` — sparisce dalla UI |
-
-Il codice Python aggiorna solo `notifications.user_action`; sono i trigger a propagare il cambio su `items`. Questo evita che un crash tra i due UPDATE lasci il database in uno stato inconsistente.
+Le proposte vengono ritirate quando il file non rispetta piu le soglie. Prima dello spostamento si ricontrollano inattivita e dimensione, e dopo il backup si verifica che il file non sia cambiato. Le date di accesso e modifica dipendono dal sistema operativo: sono indizi, non una prova certa di inutilizzo. La pulizia automatica resta disattivata per impostazione predefinita.
 
 ---
 
-## Note tecniche
+## Struttura del progetto
 
-- Il database SQLite usa **WAL mode** per supportare letture concorrenti durante le scritture (FastAPI multi-thread + scheduler APScheduler).
-- Le transizioni di stato (`ACTIVE → DELETED → KEPT`) sono gestite da **trigger SQL** per garantire atomicità anche in caso di crash Python.
-- Il rilevamento duplicati usa **tre livelli**: dimensione in byte → hash parziale (primo blocco) → hash MD5 completo. Il **delta scan** salta i file non modificati dall'ultima run.
-- Il ripristino dal cestino è supportato **solo su Windows** tramite `winshell`. Su macOS e Linux il file va recuperato manualmente dal cestino di sistema.
-- La whitelist (`exceptions`) persiste nel DB: gli elementi marcati "mantieni" non vengono mai risegnalati, nemmeno dopo un reset.
+```text
+Storage-Optimizer/
+|-- backend/       # API, scansioni, database e integrazioni di sistema
+|-- frontend/      # Interfaccia React e risorse grafiche
+|-- tools/         # Strumenti manuali di controllo
+|-- tests/         # Regressioni backend con database e file temporanei
+|-- docs/          # Documentazione tecnica
+|-- data/          # Database e impostazioni locali
+|-- backups/       # Copie del database
+|-- log/           # Log locali
+|-- Avvia.cmd      # Avvio semplice su Windows
+|-- Avvia.ps1      # Coordinamento dei server
+|-- requirements.txt
+|-- README.md
+```
+
+`data/`, `backups/`, `log/` e gli ambienti locali sono esclusi da Git. Prima di pubblicare, controllare che non siano inclusi dati personali o credenziali.
+
+La mappa dei moduli, delle tabelle e dei controlli e in [Architettura](docs/ARCHITETTURA.md). Le API sono consultabili su [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) quando il backend e attivo.
+
+---
+
+## Verifiche
+
+```powershell
+.venv\Scripts\python.exe -m tools.inspect_database
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --test frontend/src/fileFilters.test.js frontend/src/dialogDismiss.test.js
+npm --prefix frontend run build
+```
+
+I test backend verificano proposte obsolete, protezioni, controlli prima dello spostamento e concorrenza, usando database temporanei e un cestino simulato nei test. I test frontend verificano filtri e riconoscimento dei clic esterni alle finestre. Queste prove non garantiscono il comportamento di ogni dispositivo, cestino o provider cloud.
+
+---
+
+## Risorse grafiche
+
+L'icona dell'app e disponibile in SVG, PNG e ICO dentro `frontend/public/`.
+E un adattamento di [HardDrive di Lucide](https://lucide.dev/icons/hard-drive); attribuzione e licenza sono in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

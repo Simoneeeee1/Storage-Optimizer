@@ -1,3 +1,62 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Il tema resta qui, vicino agli stili, senza una seconda configurazione JS. */
+@theme {
+  --color-canvas: #E6E9EE;
+  --color-panel: #F1F3F6;
+  --color-field: #FAFBFC;
+  --color-line: #CDD3DC;
+  --color-ink: #242933;
+  --color-muted: #606B7B;
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-200: #bfdbfe;
+  --color-blue-300: #93c5fd;
+  --color-blue-400: #60a5fa;
+  --color-blue-500: #3b82f6;
+  --color-blue-600: #2563eb;
+  --color-blue-700: #1d4ed8;
+  --color-blue-800: #1e40af;
+  --color-blue-900: #1e3a8a;
+  --color-blue-950: #172554;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+
+@layer base {
+  body { background: #e6e9ee; color: #242933; }
+  * { letter-spacing: 0 !important; }
+  button, input, select { outline-offset: 3px; }
+  button:not(:disabled) { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid #2563eb;
+  }
+}
+
+@layer components {
+  .mode-switch {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: #a8b0bc;
+    cursor: pointer;
+    transition: background 150ms ease;
+  }
+  .mode-switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 2px #0002;
+    transition: transform 150ms ease;
+  }
+  .mode-switch:checked { background: #2563eb; }
+  .mode-switch:checked::after { transform: translateX(16px); }
+  .mode-switch:disabled { opacity: .5; cursor: not-allowed; }
+}

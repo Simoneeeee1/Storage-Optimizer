@@ -7,6 +7,9 @@ uvicorn[standard]>=0.29.0
 # Scheduler
 apscheduler>=3.10.0
 
+# Fusi IANA anche su Windows, dove il database di sistema puo mancare
+tzdata>=2024.1; sys_platform == "win32"
+
 # Cestino di sistema (Windows, macOS, Linux)
 send2trash>=1.8.3
 
