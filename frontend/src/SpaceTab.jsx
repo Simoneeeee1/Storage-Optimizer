@@ -7,7 +7,7 @@ import RevealButton from './RevealButton';
 const bytes = value => formatSize((value || 0) / 1024 ** 3);
 const dateTime = value => new Date(value).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
 
-export default function SpaceTab({ revision, onError, dryRun, scanRunning, onChanged }) {
+export default function SpaceTab({ revision, onError, dryRun, scanRunning, onChanged, syncNote }) {
   const [view, setView] = useState('folders');
   const [root, setRoot] = useState('');
   const [changes, setChanges] = useState(false);
@@ -23,7 +23,7 @@ export default function SpaceTab({ revision, onError, dryRun, scanRunning, onCha
     if (inFlight.current || scanRunning) return;
     const message = dryRun
       ? `Simulare lo spostamento nel cestino?\n${file.name}\n${file.path}\n${bytes(file.size_bytes)}\nNessun file verra modificato.`
-      : `Spostare questo file nel cestino?\n${file.name}\n${file.path}\n${bytes(file.size_bytes)}\nPotrebbe essere l'unica copia disponibile.`;
+      : `Spostare questo file nel cestino?\n${file.name}\n${file.path}\n${bytes(file.size_bytes)}\nPotrebbe essere l'unica copia disponibile.${syncNote ? syncNote(file.path) : ''}`;
     if (!window.confirm(message)) return;
     inFlight.current = true; setTrashing(file.id);
     try {

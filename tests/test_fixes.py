@@ -119,5 +119,60 @@ class FixTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM exceptions').fetchone()[0], 1)
 
 
+    def test_technical_folders_are_never_proposed(self):
+        from backend.config import Config
+        # Senza 'appdata': su Windows la cartella temporanea del test e dentro AppData.
+        cfg.TECHNICAL_FOLDERS = Config.TECHNICAL_FOLDERS - {'appdata'}
+        cfg.RECURSIVE = True
+        self.old_file('normale.bin', b'a' * 100)
+        for folder in ('node_modules', 'Cache'):
+            (self.files / folder).mkdir()
+            path = self.files / folder / 'interno.bin'
+            path.write_bytes(b'b' * 100)
+            os.utime(path, (OLD, OLD))
+        with patch.object(scanner, 'collect_space'):
+            scanner.scan()
+        names = [row[0] for row in self.db.execute('SELECT name FROM items')]
+        self.assertEqual(names, ['normale.bin'])
+
+    def test_technical_paths_are_protected(self):
+        from backend.config import Config
+        cfg.TECHNICAL_FOLDERS = Config.TECHNICAL_FOLDERS
+        rules = ProtectionRules(self.db)
+        home = os.path.join('C:' + os.sep, 'Users', 'x') if os.name == 'nt' else '/home/x'
+        self.assertTrue(rules.matches(os.path.join(home, 'AppData', 'Local', 'grande.bin')))
+        self.assertTrue(rules.matches(os.path.join(home, 'progetto', 'node_modules', 'pacchetto', 'file.bin')))
+        self.assertFalse(rules.matches(os.path.join(home, 'Documents', 'grande.bin')))
+
+    def test_sync_folders_are_detected(self):
+        from backend import sync_folders
+        root = self.base / 'OneDriveTest'
+        (root / 'Documenti').mkdir(parents=True)
+        with patch.dict(os.environ, {'OneDrive': str(root)}):
+            for variable in ('OneDriveConsumer', 'OneDriveCommercial'):
+                os.environ.pop(variable, None)
+            self.assertEqual(sync_folders.provider_for(str(root / 'Documenti' / 'a.bin')), 'OneDrive')
+            self.assertIsNone(sync_folders.provider_for(str(self.files / 'a.bin')))
+            report = sync_folders.sync_report([str(root / 'Documenti'), str(self.base)], recursive=True)
+            self.assertTrue(report['folders'][str(root / 'Documenti')]['inside'])
+            self.assertFalse(report['folders'][str(self.base)]['inside'])
+            self.assertNotIn(str(self.files), sync_folders.sync_report([str(self.files)], recursive=True)['folders'])
+        self.assertEqual(sync_folders.provider_for(str(self.base / 'OneDrive - Azienda' / 'x.bin')), 'OneDrive')
+
+    def test_trash_usage_reports_size(self):
+        from backend import trash
+        usage = trash.trash_usage(max_age=0)
+        if os.name == 'nt':
+            # Su Windows legge il cestino reale: basta che la chiamata di sistema risponda.
+            self.assertTrue(usage is None or (usage['bytes'] >= 0 and usage['items'] >= 0))
+            return
+        data = self.base / 'xdg'
+        (data / 'Trash' / 'files' / 'cartella').mkdir(parents=True)
+        (data / 'Trash' / 'files' / 'a.bin').write_bytes(b'x' * 10)
+        (data / 'Trash' / 'files' / 'cartella' / 'b.bin').write_bytes(b'y' * 5)
+        with patch.dict(os.environ, {'XDG_DATA_HOME': str(data)}), patch.object(trash.platform, 'system', return_value='Linux'):
+            self.assertEqual(trash.trash_usage(max_age=0), {'bytes': 15, 'items': 2})
+
+
 if __name__ == '__main__':
     unittest.main()

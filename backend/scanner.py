@@ -42,7 +42,8 @@ def _prune_scan_dirs(root: str, dirs: list[str]) -> None:
         with os.scandir(root) as entries:
             for entry in entries:
                 try:
-                    if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False) and not is_folder_link(entry):
+                    if (not entry.name.startswith(".") and entry.name.casefold() not in cfg.TECHNICAL_FOLDERS
+                            and entry.is_dir(follow_symlinks=False) and not is_folder_link(entry)):
                         allowed.add(entry.name)
                 except OSError:
                     continue

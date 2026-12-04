@@ -14,7 +14,7 @@ import SpaceTab from './SpaceTab';
 import ExceptionForm from './ExceptionForm';
 import { API, extractError } from './api';
 import StatisticsTab from './StatisticsTab';
-import { initialFilters, filterRows, formatSize } from './fileFilters';
+import { initialFilters, filterRows, filterDuplicateGroups, formatSize } from './fileFilters';
 
 
 
@@ -105,6 +105,10 @@ const App = () => {
 
   // Una richiesta alla volta evita doppie conferme sulla stessa notifica.
   const [actioningNotifId, setActioningNotifId]   = useState(null);
+  const [proposalSort, setProposalSort] = useState('size_desc');
+  const [proposalType, setProposalType] = useState('all');
+  // Operazione su tutti gli elementi: una richiesta alla volta, con avanzamento visibile.
+  const [bulk, setBulk] = useState(null);
 
   const [auditSearch, setAuditSearch]             = useState('');
   const [searchTerm, setSearchTerm]               = useState('');
@@ -125,6 +129,24 @@ const App = () => {
     setScanProgress(status.scan_progress ?? null);
     setScanMinSizeMb(status.scan_min_size_mb ?? 10.24);
   }, [status]);
+
+  // Cartelle sincronizzate (OneDrive e simili): lo spostamento nel cestino arriva anche online.
+  const syncProviderFor = path => {
+    const value = (path || '').toLowerCase();
+    const hit = (status?.sync?.prefixes ?? []).find(({ path: root }) => {
+      const base = root.toLowerCase().replace(/[\\/]+$/, '');
+      return value === base || value.startsWith(base + '\\') || value.startsWith(base + '/');
+    });
+    return hit?.provider ?? null;
+  };
+  const syncNote = path => {
+    const provider = syncProviderFor(path);
+    return provider ? `\n\nAttenzione: il file e in una cartella sincronizzata con ${provider}. Spostarlo nel cestino lo elimina anche online e dagli altri dispositivi collegati.` : '';
+  };
+  const syncNoteAll = paths => {
+    const providers = paths.map(syncProviderFor).filter(Boolean);
+    return providers.length ? `\n\nAttenzione: ${providers.length} di questi file sono in cartelle sincronizzate con ${[...new Set(providers)].join(', ')}. Spostarli nel cestino li elimina anche online e dagli altri dispositivi collegati.` : '';
+  };
 
   const handleCancelScan = async () => {
     try {
@@ -192,7 +214,7 @@ const App = () => {
     if (actioningNotifId) return;
     const proposal = notifications.find(row => row.id === id);
     if (!proposal) return;
-    if (!dryRun && !window.confirm(`Spostare nel cestino questo file?\n${proposal.name}\n${proposal.real_path}\n${formatSize(proposal.size_gb)}`)) return;
+    if (!dryRun && !window.confirm(`Spostare nel cestino questo file?\n${proposal.name}\n${proposal.real_path}\n${formatSize(proposal.size_gb)}${syncNote(proposal.real_path)}`)) return;
     setActioningNotifId(id);
     try {
       const res = await fetch(`${API}/delete/${id}?dry_run=${dryRun}`, { method: 'POST' });
@@ -258,7 +280,7 @@ const App = () => {
   const handleDeleteDuplicate = async (dupId) => {
     if (duplicateActionInFlight.current) return;
     const copy = Object.values(duplicates).flat().find(file => file.id === dupId);
-    if (!dryRun && !window.confirm(`Spostare nel cestino questa copia duplicata?\n${copy?.name ?? ''}\n${copy?.real_path ?? ''}\n${copy ? formatSize(copy.size_gb) : ''}\nLa copia scelta da conservare resta al suo posto.`)) return;
+    if (!dryRun && !window.confirm(`Spostare nel cestino questa copia duplicata?\n${copy?.name ?? ''}\n${copy?.real_path ?? ''}\n${copy ? formatSize(copy.size_gb) : ''}\nLa copia scelta da conservare resta al suo posto.${syncNote(copy?.real_path)}`)) return;
     duplicateActionInFlight.current = true;
     invalidateDuplicates();
     setDeletingDupId(dupId);
@@ -292,6 +314,76 @@ const App = () => {
     }
   };
 
+  // Ogni elemento passa dagli stessi controlli del singolo clic: il backend
+  // ricontrolla inattivita, protezioni e copie prima di ogni spostamento.
+  const runBulk = async (label, items, request) => {
+    let done = 0, failed = 0, lastError = '';
+    for (const [index, item] of items.entries()) {
+      setBulk({ label, current: index + 1, total: items.length });
+      try {
+        const res = await request(item);
+        if (!res.ok) throw new Error(await extractError(res));
+        done++;
+      } catch (err) { failed++; lastError = err.message; }
+    }
+    setBulk(null);
+    return { done, failed, lastError };
+  };
+
+  const reportBulk = (verb, { done, failed, lastError }) => addToast(
+    `${verb}: ${done} completati${failed ? `, ${failed} non eseguiti (${lastError})` : ''}.`,
+    failed ? 'error' : 'success', failed ? 8000 : 4000);
+
+  const handleBulkProposals = async action => {
+    if (bulk || actioningNotifId || scanRunning) return;
+    const items = [...filteredNotifications];
+    if (!items.length) return;
+    const total = formatSize(items.reduce((sum, row) => sum + (row.size_gb || 0), 0));
+    const message = action === 'keep'
+      ? `Mantenere tutti i ${items.length} file proposti (${total})?\nVerranno aggiunti alle Eccezioni e non saranno piu proposti. Puoi toglierli dalla scheda Eccezioni.`
+      : dryRun
+        ? `Simulare lo spostamento nel cestino di tutti i ${items.length} file proposti (${total})?\nNessun file viene spostato.`
+        : `Spostare DAVVERO nel cestino tutti i ${items.length} file proposti (${total})?\nOgni file viene ricontrollato prima dello spostamento. Potrai recuperarli dal cestino finche non lo svuoti.${syncNoteAll(items.map(row => row.real_path))}`;
+    if (!window.confirm(message)) return;
+    if (action !== 'keep' && !dryRun && !window.confirm(`Ultima conferma: spostare nel cestino ${items.length} file (${total})?`)) return;
+    let result;
+    try {
+      result = await runBulk(action === 'keep' ? 'Mantengo' : dryRun ? 'Simulo' : 'Sposto nel cestino', items, row => {
+        setActioningNotifId(row.id);
+        return fetch(action === 'keep' ? `${API}/keep/${row.id}` : `${API}/delete/${row.id}?dry_run=${dryRun}`, { method: 'POST' });
+      });
+    } finally { setActioningNotifId(null); setBulk(null); }
+    reportBulk(action === 'keep' ? 'Mantenuti' : dryRun ? 'Simulazioni registrate' : 'Spostati nel cestino', result);
+    await fetchData();
+    await fetchDuplicates();
+  };
+
+  const handleBulkDuplicates = async () => {
+    if (bulk || duplicateActionInFlight.current || scanRunning) return;
+    // Solo le copie extra: in ogni gruppo la copia da conservare resta dov'e.
+    const items = Object.values(filteredDuplicates).flatMap(files => files.filter(file => !file.is_kept));
+    if (!items.length) return;
+    const total = formatSize(items.reduce((sum, file) => sum + (file.size_gb || 0), 0));
+    const groups = Object.keys(filteredDuplicates).length;
+    const message = dryRun
+      ? `Simulare lo spostamento nel cestino di tutte le ${items.length} copie extra (${total}, ${groups} gruppi)?\nNessun file viene spostato.`
+      : `Spostare DAVVERO nel cestino tutte le ${items.length} copie extra (${total}, ${groups} gruppi)?\nIn ogni gruppo la copia scelta da conservare resta al suo posto. Prima di ogni spostamento si verifica che un'altra copia identica esista davvero.${syncNoteAll(items.map(file => file.real_path))}`;
+    if (!window.confirm(message)) return;
+    if (!dryRun && !window.confirm(`Ultima conferma: spostare nel cestino ${items.length} copie (${total})?`)) return;
+    duplicateActionInFlight.current = true;
+    invalidateDuplicates();
+    let result;
+    try {
+      result = await runBulk(dryRun ? 'Simulo' : 'Sposto nel cestino', items, file => {
+        setDeletingDupId(file.id);
+        return fetch(`${API}/duplicates/delete/${file.id}?dry_run=${dryRun}`, { method: 'POST' });
+      });
+    } finally { setDeletingDupId(null); setBulk(null); duplicateActionInFlight.current = false; }
+    reportBulk(dryRun ? 'Simulazioni registrate' : 'Copie spostate nel cestino', result);
+    await fetchDuplicates();
+    await fetchData();
+  };
+
   const handleTriggerScan = async () => {
     if (scanRunning || scanCooldown) return;
     setScanCooldown(true);
@@ -316,8 +408,9 @@ const App = () => {
 
 
   // Dati derivati
-  const filteredNotifications = useMemo(() => filterRows(notifications, initialFilters, 'notification'), [notifications]);
-  const filteredDuplicates = duplicates;
+  const filteredNotifications = useMemo(() => filterRows(notifications, { ...initialFilters, sort: proposalSort, type: proposalType }, 'notification'), [notifications, proposalSort, proposalType]);
+  // Gruppi con piu spazio recuperabile in cima.
+  const filteredDuplicates = useMemo(() => filterDuplicateGroups(duplicates, initialFilters), [duplicates]);
 
   const filteredExceptions = exceptions.filter(ex =>
     ex.name.toLowerCase().includes(searchTerm.toLowerCase())
@@ -368,7 +461,7 @@ const App = () => {
             </div>
             <label className="flex items-center gap-2 text-xs text-muted cursor-pointer" title="Cambia modalita di esecuzione">
               <input type="checkbox" role="switch" aria-label="Modalita reale" checked={!dryRun}
-                disabled={connectionError || modeBusy || scanRunning || !modeLoaded || deletingDupId !== null || actioningNotifId !== null || applyingAuditId !== null || restoringAuditId !== null || choosingDupId !== null}
+                disabled={connectionError || modeBusy || scanRunning || !modeLoaded || deletingDupId !== null || actioningNotifId !== null || applyingAuditId !== null || restoringAuditId !== null || choosingDupId !== null || bulk !== null}
                 onChange={handleModeChange} className="mode-switch" />
               <span className="w-20">{modeBusy ? 'Salvataggio...' : dryRun ? 'Simulazione' : 'Reale'}</span>
             </label>
@@ -411,6 +504,13 @@ const App = () => {
               <span className="text-blue-700 font-bold">{totalSaved}</span>
               <span className="text-muted text-xs tracking-normal ml-1">GB SPOSTATI</span>
             </div>
+            {status?.trash?.bytes > 0 && (
+              <div title="Spazio occupato dal cestino di sistema, anche da file di altri programmi. Si libera solo svuotando il cestino."
+                className="bg-amber-500/10 border border-amber-500/20 px-4 py-2 rounded-lg">
+                <span className="text-amber-800 font-bold">{formatSize(status.trash.bytes / 1024 ** 3)}</span>
+                <span className="text-muted text-xs tracking-normal ml-1">NEL CESTINO</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -437,6 +537,9 @@ const App = () => {
         {connectionError && <p role="alert" className="px-6 pt-3 text-sm text-red-700">Alcuni dati non sono aggiornati. Riprovo automaticamente.</p>}
         {!!Object.keys(status?.folder_warnings ?? {}).length && <div role="status" className="px-6 pt-3 text-xs text-amber-800 break-all">
           {Object.entries(status.folder_warnings).map(([path, reason]) => <p key={path}>{path}: {reason} I dati precedenti vengono conservati.</p>)}
+        </div>}
+        {!!Object.keys(status?.sync?.folders ?? {}).length && <div role="status" className="px-6 pt-3 text-xs text-amber-800 break-all">
+          {Object.entries(status.sync.folders).map(([path, info]) => <p key={path}>{path}: {info.inside ? `cartella sincronizzata con ${info.provider}` : `contiene una cartella sincronizzata con ${info.provider}`}. In modalita reale, spostare un file nel cestino lo elimina anche online e dagli altri dispositivi collegati.</p>)}
         </div>}
 
         {/* NAVIGATION */}
@@ -490,15 +593,51 @@ const App = () => {
         {/* CONTENT */}
         <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="p-4 sm:p-6 min-h-[300px]">
           {activeTab === 'statistics' && <StatisticsTab revision={revision} />}
-          {activeTab === 'space' && <SpaceTab revision={revision} dryRun={dryRun} scanRunning={scanRunning}
+          {activeTab === 'space' && <SpaceTab revision={revision} dryRun={dryRun} scanRunning={scanRunning} syncNote={syncNote}
             onChanged={() => { fetchData(); fetchDuplicates(); }} onError={message => addToast(message, 'error')} />}
 
           {/* TAB: NOTIFICHE */}
           {activeTab === 'notifications' && (
             <div className="space-y-4">
+              {notifications.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+                    <span><span className="font-black text-ink">{filteredNotifications.length}</span> proposte · {formatSize(filteredNotifications.reduce((sum, row) => sum + (row.size_gb || 0), 0))}</span>
+                    <label className="flex items-center gap-2">Ordina
+                      <select value={proposalSort} onChange={event => setProposalSort(event.target.value)}
+                        className="border border-line bg-field rounded px-2 py-1 text-xs text-slate-700">
+                        <option value="size_desc">Piu pesanti prima</option>
+                        <option value="date_asc">Non usati da piu tempo prima</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2">Tipo
+                      <select value={proposalType} onChange={event => setProposalType(event.target.value)}
+                        className="border border-line bg-field rounded px-2 py-1 text-xs text-slate-700">
+                        <option value="all">Tutti</option>
+                        <option value="videos">Video</option>
+                        <option value="archives">Archivi e immagini disco</option>
+                        <option value="images">Immagini</option>
+                        <option value="documents">Documenti</option>
+                        <option value="other">Altro</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {bulk && <span role="status" className="text-xs text-muted">{bulk.label} {bulk.current}/{bulk.total}…</span>}
+                    <button onClick={() => handleBulkProposals('keep')} disabled={bulk !== null || actioningNotifId !== null || scanRunning}
+                      className="px-3 py-1.5 rounded-lg border border-line text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40">
+                      Mantieni tutti
+                    </button>
+                    <button onClick={() => handleBulkProposals('delete')} disabled={bulk !== null || actioningNotifId !== null || scanRunning}
+                      className="px-3 py-1.5 rounded-lg border border-line text-xs font-bold text-slate-700 hover:bg-red-600 hover:text-white disabled:opacity-40">
+                      {dryRun ? 'Simula cestino su tutti' : 'Sposta tutti nel cestino'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {filteredNotifications.length === 0 ? (
                 <div className="text-center py-20 text-muted italic font-medium">
-                  {notifications.length ? 'Nessuna proposta disponibile.' : `Nessun elemento da proporre: almeno ${scanMinSizeMb.toLocaleString('it-IT', { maximumFractionDigits: 2 })} MB e ${status?.file_threshold_days ?? 120} giorni di inattivita.`}
+                  {notifications.length ? 'Nessuna proposta di questo tipo.' : `Nessun elemento da proporre: almeno ${scanMinSizeMb.toLocaleString('it-IT', { maximumFractionDigits: 2 })} MB e ${status?.file_threshold_days ?? 120} giorni di inattivita.`}
                 </div>
               ) : (
                 filteredNotifications.map(n => (
@@ -559,6 +698,9 @@ const App = () => {
               loading={loadingDuplicates}
               onDelete={handleDeleteDuplicate}
               onChoose={handleChooseDuplicate}
+              onDeleteAll={handleBulkDuplicates}
+              bulk={bulk}
+              scanRunning={scanRunning}
               choosingId={choosingDupId}
               dryRun={dryRun}
               deletingId={deletingDupId}

@@ -25,7 +25,8 @@ from backend.init_db import get_connection, init_db
 from backend.policies import process_expired_notifications
 from backend.scanner import scan, reconcile_duplicate_actions, is_independent_copy
 from backend.scan_settings import normalize_folders, save_settings, normalize_folder_path, folder_problem, is_folder_link
-from backend.trash import move_to_trash, normalize, restore_from_trash
+from backend.trash import move_to_trash, normalize, restore_from_trash, trash_usage
+from backend.sync_folders import sync_report
 from backend.runtime import serialized_file_operation, file_operation_lock, configure_logging
 from backend.simulations import annotate_simulations, apply_simulation
 from backend.audit_queries import audit_page, real_statistics
@@ -688,6 +689,8 @@ def get_status(db: sqlite3.Connection = Depends(get_db)):
         "scan_min_size_mb": cfg.MIN_SIZE_GB * 1024,
         "kept_count":   kept["cnt"],
         'file_threshold_days': cfg.FILE_THRESHOLD_DAYS,
+        'trash': trash_usage(),
+        'sync': sync_report(cfg.SCAN_TARGETS, cfg.RECURSIVE),
         'folder_warnings': {path: access.reason for path in cfg.SCAN_TARGETS
                             if (access := readable_directory(path)).state != 'available'},
         'schedule': {'time': '01:00', 'timezone': cfg.SCAN_TIMEZONE,

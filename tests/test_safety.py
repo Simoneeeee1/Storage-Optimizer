@@ -30,7 +30,10 @@ class SafetyTests(unittest.TestCase):
         settings = dict(DB_PATH=self.base / 'test.db', SCAN_SETTINGS_PATH=self.base / 'settings.json',
                         LOG_DIR=self.base / 'logs', BACKUP_DIR=self.base / 'backups',
                         SCAN_TARGETS=[str(self.files)], MIN_SIZE_GB=0, RECURSIVE=False,
-                        DRY_RUN=False, AUTO_DELETE_EXPIRED=True)
+                        DRY_RUN=False, AUTO_DELETE_EXPIRED=True,
+                        # Su Windows le cartelle temporanee stanno in AppData: i test dedicati
+                        # alle cartelle tecniche impostano l'elenco da soli.
+                        TECHNICAL_FOLDERS=frozenset())
         for key, value in settings.items():
             original = getattr(cfg, key)
             self.addCleanup(setattr, cfg, key, original)

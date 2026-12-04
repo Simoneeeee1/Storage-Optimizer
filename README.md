@@ -21,8 +21,8 @@ Le istruzioni seguenti servono a chi vuole modificare il codice.
 
 ## Funzionamento
 
-- **Proposte:** singoli file inattivi da almeno 120 giorni, sopra la dimensione minima scelta. Le cartelle non vengono proposte per inattivita.
-- **Duplicati:** copie con contenuto identico, con scelta del file da conservare.
+- **Proposte:** singoli file inattivi da almeno 120 giorni, sopra la dimensione minima scelta. Le cartelle non vengono proposte per inattivita. Si possono ordinare per dimensione o per data di ultimo utilizzo, filtrare per tipo (video, archivi, immagini, documenti) e gestire tutte insieme.
+- **Duplicati:** copie con contenuto identico, con scelta del file da conservare. I gruppi con piu spazio recuperabile compaiono per primi; un pulsante sposta tutte le copie extra, lasciando in ogni gruppo quella da conservare.
 - **Spazio:** cartelle e file piu grandi, spazio libero e novita rispetto alla scansione precedente.
 - **Eccezioni:** file e cartelle da proteggere dalla pulizia.
 - **Cronologia e statistiche:** operazioni simulate e reali, filtri e andamento nel tempo.
@@ -122,7 +122,7 @@ I messaggi del backend indicano fasi della scansione, risultati e operazioni con
 
 **Il backup del database contiene indice e storico, non i file personali.** Spostare un file nel cestino non significa aver liberato spazio sul disco.
 
-Cartelle non raggiungibili e file solo online non vengono trattati come file eliminati. La cartella del programma (codice, database, impostazioni, log e backup) e protetta dalla pulizia. Collegamenti simbolici e fisici non vengono considerati copie duplicate, e la lettura dei file per gli hash non altera la data di ultimo accesso usata per l'inattivita.
+Cartelle non raggiungibili e file solo online non vengono trattati come file eliminati. Le cartelle tecniche (`node_modules`, `.git`, ambienti Python, `AppData`, cache) non vengono mai proposte ne trattate come duplicati. Le cartelle sincronizzate con OneDrive, Dropbox e simili vengono segnalate: spostare un file nel cestino lo elimina anche online. In alto e indicato quanto spazio occupa il cestino di sistema, che si libera solo svuotandolo. La cartella del programma (codice, database, impostazioni, log e backup) e protetta dalla pulizia. Collegamenti simbolici e fisici non vengono considerati copie duplicate, e la lettura dei file per gli hash non altera la data di ultimo accesso usata per l'inattivita.
 
 Le verifiche sui file riducono il rischio di agire su risultati obsoleti, ma non sostituiscono un backup dei propri documenti. Un arresto durante uno spostamento puo richiedere un controllo nel cestino di sistema.
 

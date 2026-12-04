@@ -35,6 +35,13 @@ class Config:
     MIN_SIZE_GB:         float = 0.01
     RECURSIVE:           bool  = False
     CLEANUP_BATCH_SIZE:  int   = 500
+    # Cartelle tecniche: mai proposte ne trattate come duplicati, a qualsiasi profondita.
+    # Contengono file di programmi, ambienti di sviluppo e cache, non documenti dell'utente.
+    TECHNICAL_FOLDERS: frozenset = frozenset({
+        'node_modules', '__pycache__', '.git', '.svn', '.hg', '.venv', 'venv', '.tox', 'site-packages',
+        'appdata', '$recycle.bin', 'system volume information', 'cache', 'caches', '.cache',
+        '.npm', '.gradle', '.m2', '.nuget',
+    })
 
 cfg = Config()
 

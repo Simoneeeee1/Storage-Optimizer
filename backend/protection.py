@@ -1,10 +1,19 @@
 import os
+import re
 
 from backend.config import cfg
 
 
 def canonical(path):
     return os.path.normcase(os.path.abspath(path))
+
+
+def technical_folder(path):
+    """Nome della cartella tecnica nel percorso (node_modules, AppData, cache...), se c'e."""
+    for part in re.split(r'[\\/]+', path):
+        if part.casefold() in cfg.TECHNICAL_FOLDERS:
+            return part
+    return None
 
 
 class ProtectionRules:
@@ -35,6 +44,8 @@ class ProtectionRules:
             return bool(name and os.path.normcase(name) in self.names)
         name = os.path.normcase(name or os.path.basename(os.path.normpath(path)))
         path = canonical(path)
+        if technical_folder(path):
+            return True
         if path in self.paths or name in self.names or name.removesuffix('.app').strip() in self.names:
             return True
         for folder in self.folders:

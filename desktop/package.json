@@ -1,6 +1,6 @@
 {
   "name": "storage-optimizer-desktop",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "Storage Optimizer: finestra desktop per il programma locale",
   "main": "main.js",

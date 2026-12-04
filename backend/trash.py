@@ -3,6 +3,8 @@ import hashlib
 import logging
 import os
 import platform
+import threading
+import time
 
 from send2trash import send2trash
 
@@ -29,6 +31,70 @@ def move_to_trash(real_path: str) -> bool:
     except Exception as e:
         logger.error(f"[DISK] Errore spostamento nel cestino di {real_path}: {e}")
         return False
+
+
+_usage_lock = threading.Lock()
+_usage_cache = {'at': None, 'value': None}
+
+
+def trash_usage(max_age=60):
+    """Spazio occupato dal cestino di sistema, anche da file di altri programmi.
+
+    Finche il cestino non viene svuotato, quello spazio non e libero. Il valore
+    resta in memoria per max_age secondi: l'interfaccia lo chiede spesso.
+    Restituisce None se il sistema non permette di leggerlo.
+    """
+    with _usage_lock:
+        if _usage_cache['at'] is not None and time.monotonic() - _usage_cache['at'] < max_age:
+            return _usage_cache['value']
+        try:
+            value = _windows_trash_usage() if platform.system() == 'Windows' else _folder_trash_usage()
+        except Exception:
+            logger.debug('Dimensione del cestino non disponibile.', exc_info=True)
+            value = None
+        _usage_cache.update(at=time.monotonic(), value=value)
+        return value
+
+
+def _windows_trash_usage():
+    from ctypes import wintypes
+
+    class SHQUERYRBINFO(ctypes.Structure):
+        _fields_ = [('cbSize', wintypes.DWORD), ('i64Size', ctypes.c_longlong), ('i64NumItems', ctypes.c_longlong)]
+
+    info = SHQUERYRBINFO()
+    info.cbSize = ctypes.sizeof(info)
+    # Nessun percorso: somma i cestini di tutte le unita.
+    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+        return None
+    return {'bytes': int(info.i64Size), 'items': int(info.i64NumItems)}
+
+
+def _trash_folder():
+    if platform.system() == 'Darwin':
+        return os.path.expanduser('~/.Trash')
+    base = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+    return os.path.join(base, 'Trash', 'files')
+
+
+def _folder_trash_usage():
+    folder = _trash_folder()
+    if not os.path.isdir(folder):
+        return {'bytes': 0, 'items': 0}
+    total = items = 0
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            items += 1
+            if entry.is_dir(follow_symlinks=False):
+                for root, _, files in os.walk(entry.path):
+                    for name in files:
+                        try:
+                            total += os.lstat(os.path.join(root, name)).st_size
+                        except OSError:
+                            continue
+            else:
+                total += entry.stat(follow_symlinks=False).st_size
+    return {'bytes': total, 'items': items}
 
 
 def restore_from_trash(real_path: str, expected_hash=None, expected_size=None) -> bool:

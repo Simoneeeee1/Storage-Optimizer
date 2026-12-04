@@ -91,7 +91,7 @@ const DuplicateGroup = ({ files, onDelete, deletingId, dryRun, onError, onChoose
 
 // DuplicatesTab
 
-const DuplicatesTab = ({ duplicates, loading, onDelete, deletingId, dryRun, onError, onChoose, choosingId }) => {
+const DuplicatesTab = ({ duplicates, loading, onDelete, deletingId, dryRun, onError, onChoose, choosingId, onDeleteAll, bulk, scanRunning }) => {
   const groups = Object.entries(duplicates);
 
   const totalWasted = groups.reduce((acc, [, files]) => (
@@ -120,9 +120,19 @@ const DuplicatesTab = ({ duplicates, loading, onDelete, deletingId, dryRun, onEr
             <span className="font-black text-ink">{groups.length}</span> gruppi di duplicati trovati
           </span>
         </div>
-        <span className="text-orange-700 font-black text-sm">
-          {formatSize(totalWasted)} recuperabili
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          {bulk && <span role="status" className="text-xs text-muted">{bulk.label} {bulk.current}/{bulk.total}…</span>}
+          <span className="text-orange-700 font-black text-sm">
+            {formatSize(totalWasted)} recuperabili
+          </span>
+          {onDeleteAll && (
+            <button onClick={onDeleteAll} disabled={bulk != null || deletingId !== null || choosingId !== null || scanRunning}
+              title="In ogni gruppo resta la copia scelta da conservare"
+              className="px-3 py-1.5 rounded-lg border border-line text-xs font-bold text-slate-700 hover:bg-red-600 hover:text-white disabled:opacity-40">
+              {dryRun ? 'Simula cestino su tutte le copie extra' : 'Sposta nel cestino tutte le copie extra'}
+            </button>
+          )}
+        </div>
       </div>
       {groups.map(([hash, files]) => (
         <DuplicateGroup
