@@ -7,6 +7,7 @@ from backend.space import SPACE_DDL, SPACE_MIN_FILE_BYTES
 from backend.daily_schedule import DAILY_DDL
 from backend.duplicate_choices import CHOICES_DDL
 from backend.backup import BACKUP_DDL
+from backend.empty_items import EMPTY_DDL
 
 DB_NAME = str(cfg.DB_PATH)
 SCHEMA_VERSION = 7
@@ -95,7 +96,7 @@ CREATE TABLE IF NOT EXISTS db_backups (
 """
 
 
-_DDL += SPACE_DDL + DAILY_DDL + CHOICES_DDL + BACKUP_DDL
+_DDL += SPACE_DDL + DAILY_DDL + CHOICES_DDL + BACKUP_DDL + EMPTY_DDL
 
 # Indici 
 

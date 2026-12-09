@@ -10,26 +10,26 @@ const DuplicateGroup = ({ files, onDelete, deletingId, dryRun, onError, onChoose
   const wastedSize = totalSize - files[0].size_gb;
 
   return (
-    <div className="border border-line rounded-lg overflow-hidden bg-panel hover:border-line transition-colors">
+    <div className="border border-line rounded-xl overflow-hidden bg-panel">
 
       <button
         onClick={() => setExpanded(v => !v)}
         aria-expanded={expanded}
-        className="w-full flex items-center justify-between p-5 text-left group"
+        className="w-full flex items-center justify-between p-4 text-left group"
       >
         <div className="flex items-center gap-4 min-w-0">
-          <div className="shrink-0 w-10 h-10 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
+          <div className="shrink-0 w-10 h-10 rounded-lg bg-orange-50 flex items-center justify-center">
             <Copy size={18} className="text-orange-700" />
           </div>
           <div className="min-w-0">
-            <p className="font-bold text-ink truncate">{files[0].name}</p>
-            <p className="text-[11px] text-muted font-mono mt-0.5 truncate">
+            <p className="font-semibold text-ink truncate">{files[0].name}</p>
+            <p className="text-xs text-muted mt-0.5 truncate">
               {files.length} copie &nbsp;·&nbsp; {formatSize(totalSize)} totali
             </p>
           </div>
         </div>
         <div className="flex items-center gap-4 shrink-0 ml-4">
-          <span className="hidden sm:block text-orange-700 text-xs font-black bg-orange-500/8 border border-orange-500/15 px-3 py-1 rounded-lg">
+          <span className="hidden sm:block text-orange-700 text-xs font-semibold bg-orange-50 px-3 py-1 rounded-full">
             {formatSize(wastedSize)} recuperabili
           </span>
           {expanded
@@ -55,7 +55,7 @@ const DuplicateGroup = ({ files, onDelete, deletingId, dryRun, onError, onChoose
                   {(file.is_kept ?? idx === 0) ? 'Copia da conservare' : 'Conserva'}
                 </label>
                 <span
-                  className="text-muted text-xs font-mono truncate"
+                  className="text-slate-600 text-xs truncate"
                   title={file.real_path}
                 >
                   {formatPath(file.real_path)}
@@ -69,10 +69,10 @@ const DuplicateGroup = ({ files, onDelete, deletingId, dryRun, onError, onChoose
                     onClick={() => onDelete(file.id)}
                     disabled={deletingId !== null || choosingId !== null}
                     title={dryRun ? 'Simula lo spostamento nel cestino' : 'Sposta nel cestino'}
-                    className={`flex items-center gap-1.5 text-[11px] font-black uppercase px-3 py-1.5 rounded-lg transition-all
+                    className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition
                       ${deletingId === file.id
                         ? 'bg-slate-100 text-muted cursor-not-allowed'
-                        : 'bg-slate-100 text-muted hover:bg-red-600 hover:text-white border border-transparent'
+                        : 'border border-line text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700'
                       }`}
                   >
                     <Trash2 size={12} />
@@ -117,12 +117,12 @@ const DuplicatesTab = ({ duplicates, loading, onDelete, deletingId, dryRun, onEr
         <div className="flex items-center gap-3">
           <AlertTriangle size={16} className="text-orange-700" />
           <span className="text-slate-700 text-sm">
-            <span className="font-black text-ink">{groups.length}</span> gruppi di duplicati trovati
+            <span className="font-bold text-ink">{groups.length}</span> {groups.length === 1 ? 'gruppo' : 'gruppi'} di duplicati trovati
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {bulk && <span role="status" className="text-xs text-muted">{bulk.label} {bulk.current}/{bulk.total}…</span>}
-          <span className="text-orange-700 font-black text-sm">
+          <span className="text-orange-700 font-semibold text-sm">
             {formatSize(totalWasted)} recuperabili
           </span>
           {onDeleteAll && (

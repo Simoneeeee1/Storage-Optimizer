@@ -13,7 +13,7 @@ Non serve installare Python o Node.js.
 
 Al primo avvio Windows potrebbe mostrare "PC protetto", perche l'app non e firmata digitalmente: scegliere **Ulteriori informazioni** e poi **Esegui comunque**. Database, log e backup vengono salvati in `%LOCALAPPDATA%\StorageOptimizer`, solo su quel computer, e restano anche se si disinstalla il programma.
 
-Per includere sottocartelle, altri dischi e altre cartelle nelle proposte e nei duplicati, usare l'icona della cartella aperta nella barra in alto ("Cartelle da analizzare").
+Per includere sottocartelle, altri dischi e altre cartelle nelle proposte e nei duplicati, usare **Cartelle da analizzare** in fondo al menu a sinistra (nelle finestre strette, l'icona della cartella aperta in alto).
 
 Le istruzioni seguenti servono a chi vuole modificare il codice.
 
@@ -21,9 +21,12 @@ Le istruzioni seguenti servono a chi vuole modificare il codice.
 
 ## Funzionamento
 
+Il menu a sinistra raccoglie le sezioni in tre gruppi: **Da decidere** (Proposte, Duplicati, Vuoti, con il numero di elementi in attesa), **Il tuo disco** (Spazio, Statistiche) e **Registro** (Cronologia, Eccezioni). In fondo al menu ci sono Cartelle da analizzare, Backup e l'interruttore Simulazione/Reale, che diventa rosso in modalita reale. In alto, accanto al nome della sezione, c'e il pulsante **Scansiona ora**. Quattro riquadri mostrano sempre gli elementi da decidere, lo spazio spostato, lo spazio ora nel cestino e gli elementi mantenuti; cliccandoli si apre la sezione collegata. Nelle finestre strette il menu passa in alto.
+
 - **Proposte:** singoli file inattivi da almeno 120 giorni, sopra la dimensione minima scelta. Le cartelle non vengono proposte per inattivita. Si possono ordinare per dimensione o per data di ultimo utilizzo, filtrare per tipo (video, archivi, immagini, documenti) e gestire tutte insieme.
 - **Duplicati:** copie con contenuto identico, con scelta del file da conservare. I gruppi con piu spazio recuperabile compaiono per primi; un pulsante sposta tutte le copie extra, lasciando in ogni gruppo quella da conservare.
 - **Spazio:** cartelle e file piu grandi, spazio libero e novita rispetto alla scansione precedente.
+- **Vuoti:** file da 0 byte e cartelle senza nulla dentro (o con sole cartelle vuote). Non liberano spazio ma fanno ordine. Non vengono proposti le cartelle scelte per l'analisi, le cartelle direttamente dentro la cartella utente o la radice di un disco, gli elementi nascosti o di sistema e i file vuoti che servono ai programmi (`__init__.py`, file `.lock`, `desktop.ini`). Prima dello spostamento si controlla che l'elemento sia ancora vuoto; scegliere Tieni lo aggiunge alle eccezioni.
 - **Eccezioni:** file e cartelle da proteggere dalla pulizia.
 - **Cronologia e statistiche:** operazioni simulate e reali, filtri e andamento nel tempo.
 
@@ -76,7 +79,7 @@ Su macOS e Linux usare il Python dell'ambiente virtuale in `.venv/bin/python` e 
 
 Dopo l'installazione, aprire **Avvia.cmd**. Avvia un solo processo (il backend, che serve anche l'interfaccia) e apre [127.0.0.1:8000](http://127.0.0.1:8000/). Al primo avvio, o dopo modifiche al frontend, costruisce l'interfaccia con `npm run build`: Node.js serve solo per questo passaggio.
 
-Non e un installatore: le dipendenze devono essere gia presenti. Chiudere il browser non arresta il server.
+Questa modalita e pensata per chi sviluppa: le dipendenze devono essere gia presenti. Chi vuole solo usare il programma puo scaricare l'installatore dalla pagina Releases. Chiudere il browser non arresta il server.
 
 ### Avvio per sviluppo
 
@@ -122,7 +125,7 @@ I messaggi del backend indicano fasi della scansione, risultati e operazioni con
 
 **Il backup del database contiene indice e storico, non i file personali.** Spostare un file nel cestino non significa aver liberato spazio sul disco.
 
-Cartelle non raggiungibili e file solo online non vengono trattati come file eliminati. Le cartelle tecniche (`node_modules`, `.git`, ambienti Python, `AppData`, cache) non vengono mai proposte ne trattate come duplicati. Le cartelle sincronizzate con OneDrive, Dropbox e simili vengono segnalate: spostare un file nel cestino lo elimina anche online. In alto e indicato quanto spazio occupa il cestino di sistema, che si libera solo svuotandolo. La cartella del programma (codice, database, impostazioni, log e backup) e protetta dalla pulizia. Collegamenti simbolici e fisici non vengono considerati copie duplicate, e la lettura dei file per gli hash non altera la data di ultimo accesso usata per l'inattivita.
+Cartelle non raggiungibili e file solo online non vengono trattati come file eliminati. Le cartelle tecniche (`node_modules`, `.git`, ambienti Python, `AppData`, cache) non vengono mai proposte ne trattate come duplicati. Le cartelle sincronizzate con OneDrive, Dropbox e simili vengono segnalate: spostare un file nel cestino lo elimina anche online. Il riquadro "Ora nel cestino" indica quanto spazio occupa il cestino di sistema, che si libera solo svuotandolo. La cartella del programma (codice, database, impostazioni, log e backup) e protetta dalla pulizia. Collegamenti simbolici e fisici non vengono considerati copie duplicate, e la lettura dei file per gli hash non altera la data di ultimo accesso usata per l'inattivita.
 
 Le verifiche sui file riducono il rischio di agire su risultati obsoleti, ma non sostituiscono un backup dei propri documenti. Un arresto durante uno spostamento puo richiedere un controllo nel cestino di sistema.
 
@@ -161,8 +164,8 @@ La mappa dei moduli, delle tabelle e dei controlli e in [Architettura](docs/ARCH
 Il file `.github/workflows/release.yml` costruisce il programma su una macchina Windows di GitHub, lo prova, crea l'installatore con Electron e lo allega alla pagina Releases. Si avvia creando un tag di versione:
 
 ```powershell
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 In alternativa: GitHub, scheda **Actions**, **Build Windows app**, **Run workflow** (in questo caso l'installatore si scarica dalla pagina dell'esecuzione, non da Releases).
@@ -180,7 +183,7 @@ node --test frontend/src/fileFilters.test.js frontend/src/dialogDismiss.test.js
 npm --prefix frontend run build
 ```
 
-I test backend verificano proposte obsolete, protezioni, controlli prima dello spostamento e concorrenza, usando database temporanei e un cestino simulato nei test. I test frontend verificano filtri e riconoscimento dei clic esterni alle finestre. Queste prove non garantiscono il comportamento di ogni dispositivo, cestino o provider cloud.
+I test backend verificano proposte obsolete, protezioni, controlli prima dello spostamento, elementi vuoti e concorrenza, usando database temporanei e un cestino simulato nei test. I test frontend verificano filtri e riconoscimento dei clic esterni alle finestre. Queste prove non garantiscono il comportamento di ogni dispositivo, cestino o provider cloud.
 
 ---
 

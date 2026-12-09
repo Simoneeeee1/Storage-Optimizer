@@ -15,13 +15,14 @@ responsabilita, mantenendo i nomi del progetto originale.
 | `scanner.py`, `scan_control.py` | File inattivi, duplicati, avanzamento e annullamento |
 | `daily_schedule.py`, `policies.py` | Prenotazione giornaliera e policy opzionali |
 | `space.py`, `space_state.py`, `space_actions.py` | Inventario, confronti e azioni sui file grandi |
+| `empty_items.py` | File da 0 byte e cartelle vuote: ricerca a fine scansione, cestino e Tieni |
 | `protection.py`, `file_access.py`, `duplicate_choices.py` | Eccezioni, dati interni protetti, disponibilita e copia da conservare |
 | `audit.py`, `audit_queries.py`, `simulations.py` | Storico, filtri, statistiche e conferma delle simulazioni |
 | `backup.py`, `file_snapshot.py`, `runtime.py` | Backup coerenti, impronte dei file e operazioni serializzate |
 | `local_security.py`, `trash.py`, `reveal.py`, `picker.py` | Protezioni HTTP e integrazioni con il sistema operativo |
 
 Lo schema delle funzioni aggiunte resta vicino al modulo che lo usa
-(`SPACE_DDL`, `DAILY_DDL`, `CHOICES_DDL`, `BACKUP_DDL`). `init_db.py` li
+(`SPACE_DDL`, `DAILY_DDL`, `CHOICES_DDL`, `BACKUP_DDL`, `EMPTY_DDL`). `init_db.py` li
 riunisce e applica le migrazioni: nessun endpoint deve creare tabelle.
 Le definizioni SQL e i passaggi meno ovvi sono commentati in italiano,
 spiegando soprattutto perche esiste un controllo.
@@ -46,6 +47,7 @@ detiene il lock; i job interni mantengono invece l'attesa serializzata.
 | `audit_logs` | Eventi aggiunti senza riscrivere la storia; collegamento univoco fra simulazione e azione reale |
 | `space_runs`, `space_files`, `space_roots`, `space_groups` | Inventari confrontabili: file da 1 MB in su salvati singolarmente, totali per cartella comprensivi dei file piccoli, gruppi presenti |
 | `space_actions` | Idempotenza per percorso, dimensione, data e modalita |
+| `empty_items` | Elementi vuoti dell'ultima scansione; ricostruita a ogni scansione, le scelte Tieni diventano eccezioni |
 | `daily_scans` | Un tentativo automatico per giorno e fuso, anche dopo un riavvio |
 | `db_backups`, `backup_policy`, `managed_backups` | Registro delle copie, limite locale e identificazione delle sole copie rimovibili |
 
@@ -82,8 +84,12 @@ supporta tastiera e lettori di schermo. La scadenza compare solo quando
 la pulizia automatica e effettivamente attiva. Nessuna simulazione viene
 presentata come spazio liberato.
 
-Le finestre Cartelle e Backup sono indipendenti; i loro comandi sono
-affiancati nella barra principale. `useDialogDismiss.js` gestisce clic
+Le sezioni sono schede in un menu laterale a gruppi (verticale da 768 px,
+orizzontale sotto); le frecce e Home/Fine spostano la selezione. I riquadri
+con i numeri principali aprono la sezione collegata.
+
+Le finestre Cartelle e Backup sono indipendenti; i loro comandi sono in
+fondo al menu laterale (in alto nelle finestre strette). `useDialogDismiss.js` gestisce clic
 esterno ed Esc nello stesso modo per entrambe. La finestra decide se
 chiedere conferma per modifiche non salvate o attendere un salvataggio.
 

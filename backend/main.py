@@ -37,6 +37,7 @@ from backend.protection import ProtectionRules
 from backend.daily_schedule import claim_daily, finish_daily, seed_existing_scan
 from backend.duplicate_choices import is_reference
 from backend.space_actions import trash_space_file
+from backend.empty_items import list_empty, trash_empty, keep_empty
 from backend.picker import choose_path
 from backend.file_snapshot import capture_file_snapshot
 from backend.file_access import file_access, readable_directory
@@ -388,12 +389,14 @@ def within_scan_targets(path: str) -> bool:
     return False
 
 @app.post('/api/reveal/{kind}/{record_id}')
-def reveal_result(kind: Literal['duplicate', 'notification', 'space'], record_id: int, request: Request,
+def reveal_result(kind: Literal['duplicate', 'notification', 'space', 'empty'], record_id: int, request: Request,
                   db: sqlite3.Connection = Depends(get_db)):
     if request.headers.get('origin') not in cfg.ALLOWED_ORIGINS:
         raise HTTPException(status_code=403, detail="Apri la cartella dall'interfaccia locale.")
     if kind == 'duplicate':
         row = db.execute('SELECT real_path FROM duplicates WHERE id = ?', (record_id,)).fetchone()
+    elif kind == 'empty':
+        row = db.execute('SELECT path AS real_path FROM empty_items WHERE id = ?', (record_id,)).fetchone()
     elif kind == 'space':
         row = db.execute("SELECT f.path AS real_path FROM space_files f JOIN space_runs r ON r.id=f.run_id WHERE f.id=? AND r.state IN ('completed','partial')", (record_id,)).fetchone()
     else:
@@ -640,6 +643,33 @@ def delete_space_file(record_id: int, data: ApplySpaceAction, request: Request,
     return trash_space_file(db, record_id, data.confirm_real)
 
 
+@app.get('/api/empty')
+def get_empty(db: sqlite3.Connection = Depends(get_db)):
+    return list_empty(db)
+
+
+@app.post('/api/empty/{record_id}/trash')
+@serialized_file_operation
+def delete_empty_item(record_id: int, data: ApplySpaceAction, request: Request,
+                      db: sqlite3.Connection = Depends(get_db)):
+    if request.headers.get('origin') not in cfg.ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403, detail="Usa l'interfaccia locale.")
+    with _scan_lock:
+        if _scan_running:
+            raise HTTPException(status_code=409, detail='Attendi la fine della scansione.')
+    if data.dry_run != cfg.DRY_RUN:
+        raise HTTPException(status_code=409, detail='Modalita cambiata. Aggiorna la pagina.')
+    return trash_empty(db, record_id, data.confirm_real)
+
+
+@app.post('/api/empty/{record_id}/keep')
+@serialized_file_operation
+def keep_empty_item(record_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    if request.headers.get('origin') not in cfg.ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403, detail="Usa l'interfaccia locale.")
+    return keep_empty(db, record_id)
+
+
 @app.get('/api/statistics')
 def get_statistics(db: sqlite3.Connection = Depends(get_db), months: int = 1,
                    start: date | None = None, end: date | None = None):
@@ -689,6 +719,7 @@ def get_status(db: sqlite3.Connection = Depends(get_db)):
         "scan_min_size_mb": cfg.MIN_SIZE_GB * 1024,
         "kept_count":   kept["cnt"],
         'file_threshold_days': cfg.FILE_THRESHOLD_DAYS,
+        'empty_count': db.execute('SELECT COUNT(*) FROM empty_items').fetchone()[0],
         'trash': trash_usage(),
         'sync': sync_report(cfg.SCAN_TARGETS, cfg.RECURSIVE),
         'folder_warnings': {path: access.reason for path in cfg.SCAN_TARGETS

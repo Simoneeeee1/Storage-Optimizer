@@ -10,6 +10,7 @@ from backend.config import cfg
 from backend.init_db import get_connection
 from backend.scan_control import check_cancelled, ScanCancelled
 from backend.space import collect_space
+from backend.empty_items import collect_empty
 from backend.protection import ProtectionRules
 from backend.duplicate_choices import is_reference
 from backend.file_access import file_access, online_only
@@ -561,6 +562,7 @@ def scan(progress=None, should_cancel=None) -> None:
         # 3. Analisi duplicati
         check_duplicates(conn, progress, targets, int(min_size_gb * 1024 ** 3), should_cancel)
         collect_space(conn, targets, progress, should_cancel)
+        collect_empty(conn, targets, cfg.RECURSIVE, should_cancel, progress)
 
     except ScanCancelled:
         conn.rollback()

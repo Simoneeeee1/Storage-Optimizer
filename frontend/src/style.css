@@ -2,12 +2,14 @@
 
 /* Il tema resta qui, vicino agli stili, senza una seconda configurazione JS. */
 @theme {
-  --color-canvas: #E6E9EE;
-  --color-panel: #F1F3F6;
-  --color-field: #FAFBFC;
-  --color-line: #CDD3DC;
-  --color-ink: #242933;
-  --color-muted: #606B7B;
+  /* Fondo grigio chiaro, schede bianche, bordi leggeri. */
+  --color-canvas: #F4F5F7;
+  --color-panel: #FFFFFF;
+  --color-field: #F8F9FB;
+  --color-line: #E3E6EB;
+  --color-ink: #1D2330;
+  --color-muted: #667085;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --color-blue-50: #eff6ff;
   --color-blue-100: #dbeafe;
   --color-blue-200: #bfdbfe;
@@ -23,7 +25,7 @@
 }
 
 @layer base {
-  body { background: #e6e9ee; color: #242933; }
+  body { background: #F4F5F7; color: #1D2330; -webkit-font-smoothing: antialiased; }
   * { letter-spacing: 0 !important; }
   button, input, select { outline-offset: 3px; }
   button:not(:disabled) { cursor: pointer; }
@@ -40,7 +42,7 @@
     width: 36px;
     height: 20px;
     border-radius: 10px;
-    background: #a8b0bc;
+    background: #b6bdc8;
     cursor: pointer;
     transition: background 150ms ease;
   }

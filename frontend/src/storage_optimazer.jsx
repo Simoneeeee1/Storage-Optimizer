@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   ShieldCheck, Clock, Database, History,
   Search, Plus, Trash2, Copy,
-  RefreshCw, X, FolderOpen, BarChart3, Square
+  RefreshCw, X, FolderOpen, BarChart3, Square, FolderX, HardDrive, FileText
 } from 'lucide-react';
 import AuditTab from './AuditTab';
 import DuplicatesTab from './DuplicatesTab';
@@ -11,6 +11,7 @@ import BackupSettings from './BackupSettings';
 import useStorageData from './useStorageData';
 import RevealButton from './RevealButton';
 import SpaceTab from './SpaceTab';
+import EmptyTab from './EmptyTab';
 import ExceptionForm from './ExceptionForm';
 import { API, extractError } from './api';
 import StatisticsTab from './StatisticsTab';
@@ -418,181 +419,208 @@ const App = () => {
 
   const duplicateCount = Object.keys(duplicates).length;
 
-  const tabs = [
-    { id: 'notifications', label: 'Proposte', icon: Clock,      count: notifications.length },
-    { id: 'duplicates',    label: 'Duplicati', icon: Copy,        count: duplicateCount },
-    { id: 'audit',         label: 'Cronologia', icon: History },
-    { id: 'exceptions',    label: 'Eccezioni', icon: ShieldCheck },
-    { id: 'statistics', label: 'Statistiche', icon: BarChart3 },
-    { id: 'space', label: 'Spazio', icon: Database },
+  const emptyCount = status?.empty_count ?? 0;
+
+  // Sezioni raggruppate per cosa serve all'utente: decidere, capire il disco, controllare.
+  const navGroups = [
+    { label: 'Da decidere', items: [
+      { id: 'notifications', label: 'Proposte', icon: Clock, count: notifications.length,
+        description: 'File non usati da molto tempo. Decidi tu se tenerli o spostarli nel cestino.' },
+      { id: 'duplicates', label: 'Duplicati', icon: Copy, count: duplicateCount,
+        description: 'Copie identiche dello stesso file. Ne tieni una, le altre possono andare nel cestino.' },
+      { id: 'empty', label: 'Vuoti', icon: FolderX, count: emptyCount,
+        description: 'File da 0 byte e cartelle senza nulla dentro. Non liberano spazio, ma fanno ordine.' },
+    ] },
+    { label: 'Il tuo disco', items: [
+      { id: 'space', label: 'Spazio', icon: HardDrive,
+        description: 'Cosa occupa piu spazio nelle cartelle analizzate e cosa e cambiato dall\'ultima volta.' },
+      { id: 'statistics', label: 'Statistiche', icon: BarChart3,
+        description: 'Quanto spazio e stato liberato nel tempo.' },
+    ] },
+    { label: 'Registro', items: [
+      { id: 'audit', label: 'Cronologia', icon: History,
+        description: 'Tutte le operazioni, simulate e reali. Da qui puoi anche ripristinare dal cestino.' },
+      { id: 'exceptions', label: 'Eccezioni', icon: ShieldCheck, count: exceptions.length,
+        description: 'File e cartelle che il programma non proporra mai.' },
+    ] },
+  ];
+  const tabs = navGroups.flatMap(group => group.items);
+  const currentTab = tabs.find(tab => tab.id === activeTab) ?? tabs[0];
+  const toDecide = notifications.length + duplicateCount + emptyCount;
+
+  const modeLocked = connectionError || modeBusy || scanRunning || !modeLoaded || deletingDupId !== null || actioningNotifId !== null
+    || applyingAuditId !== null || restoringAuditId !== null || choosingDupId !== null || bulk !== null;
+  const modeSwitch = (
+    <label className="flex items-center gap-2 cursor-pointer" title="Cambia modalita di esecuzione">
+      <input type="checkbox" role="switch" aria-label="Modalita reale" checked={!dryRun} disabled={modeLocked}
+        onChange={handleModeChange} className="mode-switch" />
+      <span className={`text-sm font-semibold ${dryRun ? 'text-ink' : 'text-red-700'}`}>{modeBusy ? 'Salvataggio...' : dryRun ? 'Simulazione' : 'Reale'}</span>
+    </label>
+  );
+  const settingsButtons = (
+    <>
+      <button onClick={() => setShowScanFolders(true)} disabled={scanRunning} title="Cartelle da analizzare"
+        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-40">
+        <FolderOpen size={17} className="shrink-0" /><span>Cartelle da analizzare</span>
+      </button>
+      <button onClick={() => setShowBackups(true)} title="Backup del database"
+        className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-100">
+        <Database size={17} className="shrink-0" /><span>Backup</span>
+      </button>
+    </>
+  );
+  const scanLabel = scanProgress?.phase === 'space' ? 'Misurazione spazio' : scanProgress?.phase === 'empty' ? 'Ricerca file e cartelle vuoti'
+    : scanProgress?.phase === 'duplicates' ? 'Ricerca duplicati' : scanProgress?.phase === 'cancelling' ? 'Interruzione in corso'
+    : scanRunning ? 'Scansione' : scanProgress?.phase === 'cancelled' ? 'Scansione interrotta' : 'Scansione completata';
+  const showScanStatus = scanRunning || scanProgress?.phase === 'completed' || scanProgress?.phase === 'cancelled' || scanProgress?.error;
+  const stats = [
+    { label: 'Da decidere', target: [['notifications', notifications.length], ['duplicates', duplicateCount], ['empty', emptyCount]].find(([, count]) => count > 0)?.[0] ?? 'notifications',
+      value: toDecide.toLocaleString('it-IT'), hint: 'Proposte, gruppi di duplicati ed elementi vuoti in attesa di una scelta' },
+    { label: 'Spostati nel cestino', target: 'audit', value: `${totalSaved} GB`, hint: 'Totale storico degli spostamenti reali, non spazio libero attuale' },
+    { label: 'Ora nel cestino', target: 'audit', value: status?.trash ? formatSize((status.trash.bytes || 0) / 1024 ** 3) : '—',
+      hint: 'Spazio occupato dal cestino di sistema, anche da file di altri programmi. Si libera solo svuotando il cestino.', warn: status?.trash?.bytes > 0 },
+    { label: 'Mantenuti', target: 'exceptions', value: keptCount.toLocaleString('it-IT'), hint: 'Elementi che hai scelto di tenere: sono tra le Eccezioni' },
   ];
 
 
   // Render
 
   return (
-    <div className="min-h-screen bg-canvas py-6 text-slate-800 font-sans">
+    <div className="min-h-screen bg-canvas text-ink font-sans md:flex">
       <Toast toasts={toasts} />
       {showScanFolders && <ScanFoldersDialog onClose={() => setShowScanFolders(false)}
         onSaved={minimum => { setScanMinSizeMb(minimum); addToast('Impostazioni scansione salvate.'); }} />}
       {showBackups && <BackupSettings onClose={() => setShowBackups(false)} />}
 
-      <div className="max-w-5xl mx-auto bg-panel rounded-lg border border-line shadow-sm overflow-hidden">
-
-        {/* HEADER */}
-        <div className="px-6 py-5 border-b border-line flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center bg-panel">
-          <div className="flex min-w-0 items-center gap-3">
-            <img src="/storage-optimizer.svg" width="40" height="40" alt="" className="shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-ink">Storage Optimizer</h1>
-              <p className="text-muted text-sm">Gestione dei file sul disco</p>
-            </div>
-          </div>
-
-          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:justify-end">
-            <div role="group" aria-label="Impostazioni" className="flex shrink-0 items-center gap-1">
-            <button onClick={() => setShowScanFolders(true)} disabled={scanRunning}
-              aria-label="Cartelle da analizzare" title="Cartelle da analizzare"
-              className="shrink-0 p-2 border border-line rounded-lg text-slate-700 hover:bg-slate-200 disabled:opacity-40">
-              <FolderOpen size={18} />
-            </button>
-            <button onClick={() => setShowBackups(true)} aria-label="Backup del database" title="Backup del database"
-              className="p-2 border border-line rounded-lg text-slate-700 hover:bg-slate-200"><Database size={18} /></button>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-muted cursor-pointer" title="Cambia modalita di esecuzione">
-              <input type="checkbox" role="switch" aria-label="Modalita reale" checked={!dryRun}
-                disabled={connectionError || modeBusy || scanRunning || !modeLoaded || deletingDupId !== null || actioningNotifId !== null || applyingAuditId !== null || restoringAuditId !== null || choosingDupId !== null || bulk !== null}
-                onChange={handleModeChange} className="mode-switch" />
-              <span className="w-20">{modeBusy ? 'Salvataggio...' : dryRun ? 'Simulazione' : 'Reale'}</span>
-            </label>
-            <button
-              onClick={handleTriggerScan}
-              disabled={connectionError || !modeLoaded || scanRunning || scanCooldown}
-              title="Avvia una scansione immediata"
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-xs font-black uppercase transition-all
-                ${scanRunning
-                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 cursor-not-allowed'
-                  : scanCooldown
-                  ? 'bg-slate-100 border-line text-muted cursor-not-allowed'
-                  : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700 hover:border-blue-700'
-                }`}
-            >
-              <RefreshCw size={14} className={scanRunning ? 'animate-spin' : ''} />
-              {scanRunning ? 'Scansione…' : 'Scansiona ora'}
-            </button>
-
-            {scanRunning && <button onClick={handleCancelScan} disabled={scanProgress?.phase === 'cancelling'}
-              aria-label="Interrompi scansione" title="Interrompi scansione"
-              className="p-2 border border-line rounded-lg text-red-700 disabled:opacity-40"><Square size={16} /></button>}
-
-            {duplicateCount > 0 && (
-              <div className="bg-orange-500/10 border border-orange-500/20 px-4 py-2 rounded-lg">
-                <span className="text-orange-700 font-bold">{duplicateCount}</span>
-                <span className="text-muted text-xs tracking-normal ml-1">DUPLICATI</span>
-              </div>
-            )}
-            {keptCount > 0 && (
-              <div
-                className="bg-emerald-500/10 border border-emerald-500/20 px-4 py-2 rounded-lg"
-                title="Elementi che hai scelto di mantenere — aggiunti automaticamente alla whitelist"
-              >
-                <span className="text-emerald-700 font-bold">{keptCount}</span>
-                <span className="text-muted text-xs tracking-normal ml-1">MANTENUTI</span>
-              </div>
-            )}
-            <div title="Totale storico degli spostamenti reali, non spazio libero attuale" className="bg-blue-500/10 border border-blue-500/20 px-4 py-2 rounded-lg">
-              <span className="text-blue-700 font-bold">{totalSaved}</span>
-              <span className="text-muted text-xs tracking-normal ml-1">GB SPOSTATI</span>
-            </div>
-            {status?.trash?.bytes > 0 && (
-              <div title="Spazio occupato dal cestino di sistema, anche da file di altri programmi. Si libera solo svuotando il cestino."
-                className="bg-amber-500/10 border border-amber-500/20 px-4 py-2 rounded-lg">
-                <span className="text-amber-800 font-bold">{formatSize(status.trash.bytes / 1024 ** 3)}</span>
-                <span className="text-muted text-xs tracking-normal ml-1">NEL CESTINO</span>
-              </div>
-            )}
+      {/* BARRA LATERALE */}
+      <aside className="bg-panel border-b md:border-b-0 md:border-r border-line md:w-60 md:shrink-0 md:h-screen md:sticky md:top-0 flex flex-col">
+        <div className="flex items-center gap-3 px-5 h-16 shrink-0">
+          <img src="/storage-optimizer.svg" width="32" height="32" alt="" className="shrink-0" />
+          <div className="min-w-0">
+            <p className="font-bold text-ink leading-tight">Storage Optimizer</p>
+            <p className="text-[11px] text-muted">Ordine sul disco, senza rischi</p>
           </div>
         </div>
 
-        {/* Barra avanzamento scan */}
-        {scanRunning && (
-          <div className="h-0.5 bg-slate-100 overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-blue-600 animate-scan-bar" />
-          </div>
-        )}
-        {(scanRunning || scanProgress?.phase === 'completed' || scanProgress?.phase === 'cancelled' || scanProgress?.error) && (
-          <p role="status" className="px-8 pt-3 text-xs text-muted break-words">
-            {scanProgress?.error
-              ? `Scansione interrotta: ${scanProgress.error}`
-              : `${scanProgress?.phase === 'space' ? 'Misurazione spazio' : scanProgress?.phase === 'duplicates' ? 'Ricerca duplicati' : scanProgress?.phase === 'cancelling' ? 'Interruzione in corso' : scanRunning ? 'Scansione' : scanProgress?.phase === 'cancelled' ? 'Scansione interrotta' : 'Scansione completata'}: ${scanProgress?.phase === 'space' ? scanProgress?.indexed ?? 0 : scanProgress?.scanned ?? 0} elementi esaminati, ${scanProgress?.found ?? 0} nuovi candidati`}
-            {scanRunning && scanProgress?.current_path && <span className="block mt-1">{scanProgress.current_path}</span>}
-            {!scanRunning && scanProgress?.indexed > 0 && <span> · {scanProgress.indexed.toLocaleString('it-IT')} file misurati</span>}
-          </p>
-        )}
-
-        <div className="px-6 pt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted">
-          <span>File inattivi da {status?.file_threshold_days ?? 120} giorni · {status?.auto_delete_expired ? 'Pulizia automatica attiva' : 'Cestino su conferma'}</span>
-          <span title={status?.schedule?.timezone}>Scansione automatica: ogni giorno alle 01:00 (ora italiana)</span>
-        </div>
-        {connectionError && <p role="alert" className="px-6 pt-3 text-sm text-red-700">Alcuni dati non sono aggiornati. Riprovo automaticamente.</p>}
-        {!!Object.keys(status?.folder_warnings ?? {}).length && <div role="status" className="px-6 pt-3 text-xs text-amber-800 break-all">
-          {Object.entries(status.folder_warnings).map(([path, reason]) => <p key={path}>{path}: {reason} I dati precedenti vengono conservati.</p>)}
-        </div>}
-        {!!Object.keys(status?.sync?.folders ?? {}).length && <div role="status" className="px-6 pt-3 text-xs text-amber-800 break-all">
-          {Object.entries(status.sync.folders).map(([path, info]) => <p key={path}>{path}: {info.inside ? `cartella sincronizzata con ${info.provider}` : `contiene una cartella sincronizzata con ${info.provider}`}. In modalita reale, spostare un file nel cestino lo elimina anche online e dagli altri dispositivi collegati.</p>)}
-        </div>}
-
-        {/* NAVIGATION */}
-        <div role="tablist" aria-label="Sezioni" className="grid grid-cols-3 sm:grid-cols-6 p-2 bg-panel gap-1.5 mx-4 sm:mx-6 my-6 border-y border-line">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              id={`tab-${tab.id}`}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              aria-controls={`panel-${tab.id}`}
-              tabIndex={activeTab === tab.id ? 0 : -1}
-              aria-label={tab.label}
-              title={tab.label}
-              onClick={() => setActiveTab(tab.id)}
-              onKeyDown={event => {
-                const index = tabs.findIndex(value => value.id === tab.id);
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-                  : event.key === 'ArrowRight' ? (index + 1) % tabs.length
-                  : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : null;
-                if (next === null) return;
-                event.preventDefault();
-                setActiveTab(tabs[next].id);
-                document.getElementById(`tab-${tabs[next].id}`)?.focus();
-              }}
-              className={`min-w-0 h-16 sm:h-12 flex flex-wrap items-center justify-center gap-1.5 px-1 rounded font-bold text-xs transition
-                ${activeTab === tab.id
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-muted hover:text-slate-700'
-                }
-                ${tab.id === 'duplicates' && duplicateCount > 0 && activeTab !== 'duplicates'
-                  ? 'text-orange-700 hover:text-orange-700'
-                  : ''
-                }`}
-            >
-              <tab.icon size={16} className="shrink-0" />
-              <span>{tab.label}</span>
-              {tab.count !== undefined && (
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-black
-                  ${tab.id === 'duplicates' && tab.count > 0
-                    ? 'bg-orange-500/20 text-orange-700'
-                    : 'bg-slate-200 text-muted'
-                  }`}>
-                  {tab.count}
-                </span>
-              )}
-            </button>
+        <nav role="tablist" aria-label="Sezioni" aria-orientation="vertical"
+          className="flex md:flex-col gap-1 md:gap-0 px-3 pb-3 md:pb-2 overflow-x-auto md:overflow-y-auto md:flex-1">
+          {navGroups.map(group => (
+            <div key={group.label} className="flex md:flex-col gap-1 md:gap-0.5 md:mb-5">
+              <p className="hidden md:block px-3 pb-1.5 text-[11px] font-semibold uppercase text-muted">{group.label}</p>
+              {group.items.map(tab => {
+                const active = activeTab === tab.id;
+                return (
+                  <button key={tab.id} id={`tab-${tab.id}`} role="tab" aria-selected={active} aria-controls={`panel-${tab.id}`}
+                    tabIndex={active ? 0 : -1} onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={event => {
+                      const index = tabs.findIndex(value => value.id === tab.id);
+                      const forward = ['ArrowDown', 'ArrowRight'].includes(event.key), back = ['ArrowUp', 'ArrowLeft'].includes(event.key);
+                      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+                        : forward ? (index + 1) % tabs.length : back ? (index + tabs.length - 1) % tabs.length : null;
+                      if (next === null) return;
+                      event.preventDefault();
+                      setActiveTab(tabs[next].id);
+                      document.getElementById(`tab-${tabs[next].id}`)?.focus();
+                    }}
+                    className={`shrink-0 md:w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition
+                      ${active ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600 hover:bg-slate-100 hover:text-ink'}`}>
+                    <tab.icon size={17} className="shrink-0" />
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span className={`ml-auto min-w-6 text-center text-[11px] px-1.5 py-0.5 rounded-full font-semibold
+                        ${active ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-muted'}`}>{tab.count.toLocaleString('it-IT')}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           ))}
-        </div>
+        </nav>
 
-        {/* CONTENT */}
-        <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="p-4 sm:p-6 min-h-[300px]">
+        <div className="hidden md:block border-t border-line p-3 space-y-0.5 shrink-0">
+          {settingsButtons}
+          <div className={`mt-2 rounded-lg border px-3 py-2.5 ${dryRun ? 'bg-field border-line' : 'bg-red-50 border-red-200'}`}>
+            {modeSwitch}
+            <p className="text-[11px] text-muted mt-1.5 leading-snug">
+              {dryRun ? 'Nessun file viene spostato: le operazioni sono solo provate.' : 'Le operazioni spostano davvero i file nel cestino.'}
+            </p>
+          </div>
+        </div>
+      </aside>
+
+      {/* CONTENUTO */}
+      <main className="flex-1 min-w-0">
+        <header className="sticky top-0 z-20 bg-canvas/90 backdrop-blur border-b border-line">
+          <div className="max-w-5xl mx-auto px-5 sm:px-8 py-3 min-h-16 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-ink">{currentTab.label}</h1>
+              <p className="text-xs text-muted">{currentTab.description}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="md:hidden flex items-center gap-1 mr-1">
+                <button onClick={() => setShowScanFolders(true)} disabled={scanRunning} aria-label="Cartelle da analizzare" title="Cartelle da analizzare"
+                  className="p-2 rounded-lg text-slate-600 hover:bg-slate-200 disabled:opacity-40"><FolderOpen size={18} /></button>
+                <button onClick={() => setShowBackups(true)} aria-label="Backup del database" title="Backup del database"
+                  className="p-2 rounded-lg text-slate-600 hover:bg-slate-200"><Database size={18} /></button>
+                <div className="ml-1">{modeSwitch}</div>
+              </div>
+              {scanRunning && <button onClick={handleCancelScan} disabled={scanProgress?.phase === 'cancelling'}
+                aria-label="Interrompi scansione" title="Interrompi scansione"
+                className="p-2 rounded-lg border border-line bg-panel text-red-700 hover:bg-red-50 disabled:opacity-40"><Square size={16} /></button>}
+              <button onClick={handleTriggerScan} disabled={connectionError || !modeLoaded || scanRunning || scanCooldown}
+                title="Avvia una scansione immediata"
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition
+                  ${scanRunning ? 'bg-blue-50 text-blue-700 cursor-not-allowed'
+                    : scanCooldown ? 'bg-slate-200 text-muted cursor-not-allowed'
+                    : 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'}`}>
+                <RefreshCw size={15} className={scanRunning ? 'animate-spin' : ''} />
+                {scanRunning ? 'Scansione…' : 'Scansiona ora'}
+              </button>
+            </div>
+          </div>
+          {scanRunning && (
+            <div className="h-0.5 bg-slate-200 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-blue-600 animate-scan-bar" />
+            </div>
+          )}
+        </header>
+
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 space-y-5">
+          {/* Numeri principali */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {stats.map(stat => (
+              <button key={stat.label} type="button" title={`${stat.hint}. Clic per aprire ${tabs.find(tab => tab.id === stat.target)?.label}.`}
+                onClick={() => setActiveTab(stat.target)}
+                className="text-left bg-panel border border-line rounded-xl px-4 py-3 hover:border-blue-300 hover:shadow-sm transition">
+                <p className="text-xs text-muted">{stat.label}</p>
+                <p className={`text-xl font-bold mt-0.5 ${stat.warn ? 'text-amber-700' : 'text-ink'}`}>{stat.value}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Avvisi */}
+          {showScanStatus && (
+            <div role="status" className={`rounded-xl border px-4 py-3 text-sm break-words
+              ${scanProgress?.error ? 'bg-red-50 border-red-200 text-red-800' : 'bg-panel border-line text-slate-700'}`}>
+              {scanProgress?.error
+                ? `Scansione interrotta: ${scanProgress.error}`
+                : <><span className="font-semibold">{scanLabel}</span>: {(scanProgress?.phase === 'space' ? scanProgress?.indexed ?? 0 : scanProgress?.scanned ?? 0).toLocaleString('it-IT')} elementi esaminati, {(scanProgress?.found ?? 0).toLocaleString('it-IT')} nuovi candidati
+                  {!scanRunning && scanProgress?.indexed > 0 && <> · {scanProgress.indexed.toLocaleString('it-IT')} file misurati</>}</>}
+              {scanRunning && scanProgress?.current_path && <span className="block mt-1 text-xs text-muted truncate">{scanProgress.current_path}</span>}
+            </div>
+          )}
+          {connectionError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">Alcuni dati non sono aggiornati. Riprovo automaticamente.</p>}
+          {(!!Object.keys(status?.folder_warnings ?? {}).length || !!Object.keys(status?.sync?.folders ?? {}).length) && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 space-y-1 break-all">
+              {Object.entries(status?.folder_warnings ?? {}).map(([path, reason]) => <p key={`w-${path}`}><span className="font-semibold">{path}</span>: {reason} I dati precedenti vengono conservati.</p>)}
+              {Object.entries(status?.sync?.folders ?? {}).map(([path, info]) => <p key={`s-${path}`}><span className="font-semibold">{path}</span>: {info.inside ? `cartella sincronizzata con ${info.provider}` : `contiene una cartella sincronizzata con ${info.provider}`}. In modalita reale, spostare un file nel cestino lo elimina anche online e dagli altri dispositivi collegati.</p>)}
+            </div>
+          )}
+
+        <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="min-h-[300px]">
           {activeTab === 'statistics' && <StatisticsTab revision={revision} />}
+          {activeTab === 'empty' && <EmptyTab revision={revision} dryRun={dryRun} scanRunning={scanRunning} syncNote={syncNote} syncNoteAll={syncNoteAll}
+            onChanged={fetchData} onError={message => addToast(message, 'error')} onDone={(message, failed) => addToast(message, failed ? 'error' : 'success', failed ? 8000 : 4000)} />}
           {activeTab === 'space' && <SpaceTab revision={revision} dryRun={dryRun} scanRunning={scanRunning} syncNote={syncNote}
             onChanged={() => { fetchData(); fetchDuplicates(); }} onError={message => addToast(message, 'error')} />}
 
@@ -643,15 +671,15 @@ const App = () => {
                 filteredNotifications.map(n => (
                   <div
                     key={n.id}
-                    className="p-5 bg-panel border border-line rounded-lg flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-center hover:border-blue-500/50 transition group"
+                    className="p-4 bg-panel border border-line rounded-xl flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-center hover:border-blue-300 transition"
                   >
                     <div className="flex items-center gap-4 min-w-0">
-                      <div className="p-3 bg-blue-500/10 text-blue-600 rounded-lg group-hover:bg-blue-500 group-hover:text-white transition">
-                        <Database size={24} />
+                      <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
+                        <FileText size={20} />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-bold text-lg text-ink break-all">{n.name}</h3>
-                        <p className="text-xs text-muted uppercase font-semibold">{n.type} · {formatSize(n.size_gb)}</p>
+                        <h3 className="font-semibold text-ink break-all">{n.name}</h3>
+                        <p className="text-xs text-muted">{formatSize(n.size_gb)}</p>
                         <p className="text-xs text-muted break-all mt-1">{n.real_path}</p>
                         <p className="text-xs text-muted mt-1">Ultimo utilizzo rilevato: {n.last_used ? new Date(n.last_used.replace(' ', 'T')).toLocaleDateString('it-IT') : 'Non disponibile'}</p>
                       </div>
@@ -664,10 +692,10 @@ const App = () => {
                       <button
                         onClick={() => handleDelete(n.id)}
                         disabled={actioningNotifId === n.id}
-                        className={`px-4 py-2 rounded-lg font-black text-xs uppercase transition-all
+                        className={`px-4 py-2 rounded-lg font-semibold text-sm transition
                           ${actioningNotifId === n.id
-                            ? 'bg-slate-200 text-muted cursor-not-allowed'
-                            : 'bg-slate-100 text-slate-700 hover:bg-red-600 hover:text-white'
+                            ? 'bg-slate-100 text-muted cursor-not-allowed'
+                            : 'border border-line text-slate-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700'
                           }`}
                       >
                         {actioningNotifId === n.id ? '…' : dryRun ? 'Simula cestino' : 'Sposta nel cestino'}
@@ -675,10 +703,10 @@ const App = () => {
                       <button
                         onClick={() => handleKeep(n.id)}
                         disabled={actioningNotifId === n.id}
-                        className={`px-6 py-2 rounded-lg font-black text-xs uppercase shadow-xl transition-all
+                        className={`px-5 py-2 rounded-lg font-semibold text-sm transition
                           ${actioningNotifId === n.id
-                            ? 'bg-slate-200 text-muted cursor-not-allowed'
-                            : 'bg-blue-600 text-white hover:bg-blue-600 hover:text-white'
+                            ? 'bg-slate-100 text-muted cursor-not-allowed'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
                           }`}
                       >
                         {actioningNotifId === n.id ? '…' : 'Mantieni'}
@@ -787,7 +815,12 @@ const App = () => {
           )}
 
         </div>
-      </div>
+
+          <p className="pt-4 border-t border-line text-xs text-muted">
+            Proposte per i file non usati da {status?.file_threshold_days ?? 120} giorni · {status?.auto_delete_expired ? 'Pulizia automatica attiva' : 'Cestino solo su conferma'} · <span title={status?.schedule?.timezone}>Scansione automatica ogni giorno alle 01:00 (ora italiana)</span>
+          </p>
+        </div>
+      </main>
 
       {/* Animazioni CSS */}
       <style>{`
